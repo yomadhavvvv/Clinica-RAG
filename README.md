@@ -23,7 +23,8 @@ What the web app does:
 - **Upload** PDF, DOCX and TXT files. **Scanned PDFs** (pages with no text layer) are read with Tesseract OCR, and the document list marks which ones were OCR'd.
 - **Streamed answers**: the retrieved sources appear first, then the answer as it is generated, labelled with the model that wrote it.
 - **Gemini → Groq fallback**: if a provider fails before it starts answering (quota, outage, timeout), the next one takes over. If all fail, the most relevant excerpts are shown instead.
-- **Similarity cutoff**: when nothing in the documents is close to the question (`MIN_SIMILARITY`), it is refused straight away without spending an LLM call.
+- **Grounded answers** share numbered sources. Without an LLM, the app ranks source sentences by the wording of the question and preserves supporting context across wrapped PDF lines.
+- **Similarity cutoff**: weak vector matches cannot trigger generation. Retrieval-only mode can still quote an excerpt if it matches a specific phrase in the question.
 - **Search scope**: tick documents to search only those.
 - **History**: each chat loads 20 questions at a time ("Load earlier questions"); single questions can be deleted.
 
@@ -116,7 +117,7 @@ The backend reads environment variables (or `backend/.env`):
 | `LLM_TIMEOUT` / `LLM_MAX_RETRIES` | `30` / `1` | Per-provider timeout (seconds) and retries before falling back. |
 | `EMBEDDING_MODEL` / `EMBEDDING_DIM` | `all-MiniLM-L6-v2` / `384` | Must match each other. Changing them requires re-uploading documents. |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` / `TOP_K` | `512` / `128` / `4` | Chunking and retrieval. |
-| `MIN_SIMILARITY` | `0.35` | Refuse without calling the LLM when the best passage's cosine similarity is below this. `0` disables it. Tuned on the evaluation sets; see [`eval/README.md`](eval/README.md). Tied to the embedding model, so re-tune it if you change `EMBEDDING_MODEL`. |
+| `MIN_SIMILARITY` | `0.35` locally, `0.40` in the demo image | Minimum cosine similarity for generation. Retrieval-only mode can still quote an exact phrase match below this threshold. `0` disables the check. Re-evaluate if you change the embedding model. |
 | `OCR_ENABLED` / `OCR_LANGUAGE` / `OCR_DPI` | `true` / `eng` / `300` | OCR for PDF pages without a text layer. |
 | `MAX_UPLOAD_MB` | `25` | Upload size limit. |
 | `ALLOW_REGISTRATION` | `true` | Let anyone create an account from the sign-in page. With `false`, use `python -m app.cli create-user`. |
@@ -145,7 +146,11 @@ docker compose run --rm -v ${PWD}/backend/tests:/app/tests -e DATABASE_URL=postg
 
 [`eval/`](eval/README.md) measures a running instance end to end: a quick hand-written smoke set, the expert-labelled PubMedQA set (1,000 questions over real PubMed abstracts), and a CSV workflow for clinicians to grade answers.
 
-#### Results
+#### No-key demo smoke test
+
+The 33-question smoke set was run locally with MiniLM ONNX, PostgreSQL, and no LLM. With the excerpt changes and the demo cutoff moving from 0.35 to 0.40, answers containing all expected facts improved from **22/25 to 25/25**, and refusals on questions with no answer in the corpus improved from **6/8 to 7/8**. No answerable smoke question was refused in either run. The grader checks expected keywords on a small fixed corpus, so these figures describe the smoke test.
+
+#### Historical evaluation with generation
 
 Baseline on 2026-10-04 (`all-MiniLM-L6-v2` embeddings, chunk size 512, `top_k` 4, `MIN_SIMILARITY` 0.35, Gemini `gemini-3.8-flash` → Groq `openai/gpt-oss-120b`). Full reports: [smoke](eval/results/20261004-120455-smoke.md), [PubMedQA](eval/results/20261004-111532-pubmedqa.md).
 

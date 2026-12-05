@@ -99,6 +99,62 @@ def test_query_without_llm_returns_excerpts(client):
     assert "pacing" in body["answer"]
 
 
+@pytest.mark.no_llm
+def test_excerpts_preserve_wrapped_sentences_and_cite_the_matching_source(client):
+    text = (
+        "The intake checklist requires a badge check,\n"
+        "a signature, and approval from a supervisor.\n"
+        "The old checklist used a paper stamp."
+    )
+    upload(client, "checklist.txt", text)
+    body = client.post("/api/query", json={"question": "What does the intake checklist require?"}).json()
+    expected = (
+        "The intake checklist requires a badge check, "
+        "a signature, and approval from a supervisor."
+    )
+    assert f"[Source 1] {expected}" in body["answer"]
+    assert body["sources"][0]["filename"] == "checklist.txt"
+    assert expected in " ".join(body["sources"][0]["content"].split())
+
+
+@pytest.mark.no_llm
+def test_excerpts_keep_single_digit_terms_that_distinguish_questions(client):
+    text = (
+        "The status report groups requests by urgency. "
+        "Tier 2 requests take three working days. "
+        "Tier 1 requests take one working day."
+    )
+    upload(client, "tiers.txt", text)
+    body = client.post("/api/query", json={"question": "How long do tier 1 requests take?"}).json()
+    assert body["answer"].split("\n\n")[1] == "[Source 1] Tier 1 requests take one working day."
+
+
+@pytest.mark.no_llm
+def test_low_similarity_excerpt_requires_specific_phrase(client, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "min_similarity", 0.99)
+    upload(client, "handover.txt", "The evening handover uses a green folder. It starts at 16:45.")
+    evening = client.post("/api/query", json={"question": "When does the evening handover start?"}).json()
+    afternoon = client.post("/api/query", json={"question": "When does the afternoon handover start?"}).json()
+    assert evening["llm"] == "retrieval_only"
+    assert "[Source 1]" in evening["answer"] and "16:45" in evening["answer"]
+    assert afternoon["llm"] == "similarity_cutoff"
+    assert "cannot answer" in afternoon["answer"]
+
+
+@pytest.mark.no_llm
+def test_excerpts_keep_the_following_sentence_when_it_supplies_the_detail(client):
+    upload(
+        client, "handover.txt",
+        "Juniper Clinic uses a blue folder for the morning handover. "
+        "The folder is kept in Cabinet 4."
+    )
+    result = client.post("/api/query", json={"question": "Where is the blue morning handover folder stored?"}).json()
+    assert result["answer"].count("[Source 1]") == 1
+    assert "The folder is kept in Cabinet 4." in result["answer"]
+
+
 def test_query_with_no_documents(client):
     body = client.post("/api/query", json={"question": "anything"}).json()
     assert body["sources"] == []

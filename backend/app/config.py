@@ -23,8 +23,8 @@ class Settings(BaseSettings):
     chunk_size: int = 512
     chunk_overlap: int = 128
     top_k: int = 4
-    # Questions whose best-matching passage scores below this cosine similarity are refused without
-    # calling the LLM. 0 disables the check. See eval/README.md for how the default was chosen.
+    # Minimum cosine similarity for generation. Retrieval-only mode can still quote a passage
+    # matching a specific phrase below the cutoff. Set 0 to disable the similarity check.
     min_similarity: float = 0.35
 
     # Generation
