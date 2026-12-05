@@ -60,6 +60,7 @@ export interface User {
 }
 
 export interface AuthConfig {
+  public_demo?: boolean;
   allow_registration: boolean;
   password_min_length: number;
 }

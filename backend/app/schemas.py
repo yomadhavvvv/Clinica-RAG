@@ -99,6 +99,7 @@ class LoginOut(BaseModel):
 class AuthConfig(BaseModel):
     allow_registration: bool
     password_min_length: int
+    public_demo: bool = False
 
 
 # --- chats

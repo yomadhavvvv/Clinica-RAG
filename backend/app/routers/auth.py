@@ -48,10 +48,14 @@ def _claim_legacy_data(db: Session, user: User) -> None:
         db.execute(update(Query).where(Query.user_id.is_(None)).values(user_id=user.id, chat_id=chat.id))
 
 
-@router.get("/config", response_model=AuthConfig)
+@router.get("/config", response_model=AuthConfig, response_model_exclude_defaults=True)
 def auth_config():
     """Public: what the sign-in page should offer."""
-    return AuthConfig(allow_registration=get_settings().allow_registration, password_min_length=PASSWORD_MIN)
+    settings = get_settings()
+    return AuthConfig(
+        allow_registration=settings.allow_registration, password_min_length=PASSWORD_MIN,
+        public_demo=settings.public_demo,
+    )
 
 
 @router.post("/register", response_model=LoginOut, status_code=status.HTTP_201_CREATED)

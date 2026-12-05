@@ -26,8 +26,8 @@ def info(user: User = Depends(current_user), db: Session = Depends(get_db)):
     try:
         llm = get_llm()
         llm_name = llm.name if llm else "retrieval_only"
-    except Exception as exc:
-        llm_name = f"misconfigured: {exc}"
+    except Exception:
+        llm_name = "misconfigured"
     return SystemInfo(
         llm=llm_name,
         embedding_model=settings.embedding_model,

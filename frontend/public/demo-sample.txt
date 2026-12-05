@@ -1,0 +1,6 @@
+ClinicaRAG sample document
+Fictional clinic workflow for software testing. No real patient data.
+
+At the fictional Juniper Clinic, the coordinator uses a blue folder for the morning handover. The folder is kept in Cabinet 4, and the handover starts at 08:30. The outgoing coordinator records the number of open scheduling requests on the first page.
+
+The evening handover uses a green folder. It starts at 16:45. The outgoing coordinator checks that the following day's rooms appear on the schedule.

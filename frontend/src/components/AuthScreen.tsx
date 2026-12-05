@@ -50,13 +50,20 @@ export function AuthScreen({ onSignedIn }: Props) {
     <div className="auth-page">
       <form className="panel auth-card" onSubmit={submit}>
         <h1>
-          Med<span>RAG</span>
+          Clinica<span>RAG</span>
         </h1>
         <p className="muted">
           {registering
             ? "Create an account. Your documents and chats are private to you."
             : "Sign in to your documents and chats."}
         </p>
+
+        {config?.public_demo && (
+          <p className="small">
+            Portfolio demo. Use a unique demo password and synthetic documents only.
+            {" "}<a href="/demo-sample.txt" download>Download the sample document</a>.
+          </p>
+        )}
 
         {registering && (
           <label>

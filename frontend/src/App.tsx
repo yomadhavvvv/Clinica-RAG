@@ -283,7 +283,7 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
     <div className="app">
       <header className="topbar">
         <h1>
-          Med<span>RAG</span>
+          Clinica<span>RAG</span>
         </h1>
         <div className="system muted small">
           {info && <span>LLM: {info.llm === "retrieval_only" ? "none (retrieval only)" : info.llm}</span>}

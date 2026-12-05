@@ -31,7 +31,14 @@ class SentenceTransformerEmbedder:
 @lru_cache
 def get_embedder() -> Embedder:
     settings = get_settings()
-    embedder = SentenceTransformerEmbedder(settings.embedding_model)
+    if settings.onnx_model_dir is not None:
+        from app.rag.onnx_embeddings import MiniLMOnnxEmbedder
+
+        if settings.embedding_model != "all-MiniLM-L6-v2":
+            raise RuntimeError("The deployment ONNX bundle contains only all-MiniLM-L6-v2")
+        embedder = MiniLMOnnxEmbedder(settings.onnx_model_dir)
+    else:
+        embedder = SentenceTransformerEmbedder(settings.embedding_model)
     if embedder.dimension != settings.embedding_dim:
         raise RuntimeError(
             f"Embedding model {settings.embedding_model} produces {embedder.dimension}-d vectors "

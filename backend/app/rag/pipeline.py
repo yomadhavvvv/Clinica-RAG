@@ -39,8 +39,11 @@ def ingest_document(
     """Extract, chunk and embed a stored Document row, marking it ready or failed."""
     try:
         pages = extract_pages(
-            path, document.file_type, settings.ocr_enabled, settings.ocr_language, settings.ocr_dpi
+            path, document.file_type, settings.ocr_enabled, settings.ocr_language, settings.ocr_dpi,
+            public_demo=settings.public_demo,
         )
+        if settings.public_demo and sum(len(page.text) for page in pages) > 50_000:
+            raise ValueError("The public demo accepts up to 50,000 extracted characters per document.")
         splitter = RecursiveCharacterTextSplitter(
             chunk_size=settings.chunk_size,
             chunk_overlap=settings.chunk_overlap,
@@ -239,9 +242,9 @@ def stream_answer(prep: Prepared, llm: LLM | None, question: str) -> Iterator[St
         text = "All language models failed. " + summarize_context(prep.context, question)
         yield StreamEvent("token", text)
         answer = Answer(text, ALL_FAILED, prep.retrieved)
-    except Exception:
+    except Exception as exc:
         # The provider broke mid-answer; keep what arrived and say so rather than restarting on another model
-        logger.exception("LLM stream interrupted")
+        logger.warning("LLM stream interrupted (%s)", type(exc).__name__)
         note = "\n\n[The answer was interrupted. Relevant excerpts:]\n" + summarize_context(prep.context, question)
         yield StreamEvent("token", note)
         answer = Answer("".join(parts).strip() + note, f"{used} (interrupted)", prep.retrieved)

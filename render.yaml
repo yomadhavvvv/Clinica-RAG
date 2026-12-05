@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: clinicarag-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./deploy/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeployTrigger: "off"
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: LLM_PROVIDERS
+        value: none

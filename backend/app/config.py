@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -9,6 +10,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5433/clinicarag"
+
+    frontend_dist: Path | None = None
+    onnx_model_dir: Path | None = None
+    public_demo: bool = False
 
     # Embeddings: the dimension must match the model, it sizes the pgvector column
     embedding_model: str = "all-MiniLM-L6-v2"

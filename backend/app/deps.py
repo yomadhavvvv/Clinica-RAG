@@ -51,5 +51,5 @@ def embedder_dep() -> Embedder:
 def llm_dep() -> LLM | None:
     try:
         return get_llm()
-    except Exception as exc:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"LLM unavailable: {exc}")
+    except Exception:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "LLM configuration is unavailable") from None

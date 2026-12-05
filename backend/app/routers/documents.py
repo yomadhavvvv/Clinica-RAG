@@ -46,7 +46,15 @@ def upload_document(
             f"Unsupported file type '{file_type or 'none'}'. Upload one of: {', '.join(sorted(SUPPORTED_TYPES))}",
         )
 
-    max_bytes = get_settings().max_upload_mb * 1024 * 1024
+    settings = get_settings()
+    if settings.public_demo:
+        # Serialize per-account uploads so concurrent requests cannot cross the quota.
+        db.execute(select(User.id).where(User.id == user.id).with_for_update())
+        count = db.scalar(select(func.count()).select_from(Document).where(Document.user_id == user.id))
+        if count >= 5:
+            raise HTTPException(409, "This demo account already has 5 documents. Delete one to upload another.")
+
+    max_bytes = settings.max_upload_mb * 1024 * 1024
     fd, tmp_name = tempfile.mkstemp(suffix=file_type)
     tmp_path = Path(tmp_name)
     size = 0

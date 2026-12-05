@@ -1,0 +1,17 @@
+**
+!frontend/
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/tsconfig.json
+!frontend/vite.config.ts
+!frontend/public/
+!frontend/public/**
+!frontend/src/
+!frontend/src/**
+!backend/
+!backend/app/
+!backend/app/**
+backend/app/**/__pycache__/
+!deploy/
+!deploy/requirements.txt

@@ -176,7 +176,7 @@ def test_llm_chain_falls_back_on_error_or_empty_reply():
 def test_llm_chain_raises_when_all_fail():
     from app.rag.llm import AllProvidersFailed
 
-    with pytest.raises(AllProvidersFailed, match="stub0.*quota.*stub1.*down"):
+    with pytest.raises(AllProvidersFailed, match="stub0: RuntimeError; stub1: RuntimeError"):
         chain(StubChatModel(error=RuntimeError("quota")), StubChatModel(error=RuntimeError("down"))).generate("q")
 
 

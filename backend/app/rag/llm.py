@@ -58,8 +58,8 @@ class LLM:
             try:
                 return model.generate(prompt), model.name
             except Exception as exc:
-                logger.warning("%s failed, trying the next provider: %s", model.name, exc)
-                errors.append(f"{model.name}: {type(exc).__name__}: {exc}")
+                logger.warning("%s failed, trying the next provider (%s)", model.name, type(exc).__name__)
+                errors.append(f"{model.name}: {type(exc).__name__}")
         raise AllProvidersFailed("; ".join(errors))
 
     def stream(self, prompt: str) -> Iterator[tuple[str, str]]:
@@ -78,8 +78,8 @@ class LLM:
             except Exception as exc:
                 if started:
                     raise
-                logger.warning("%s failed, trying the next provider: %s", model.name, exc)
-                errors.append(f"{model.name}: {type(exc).__name__}: {exc}")
+                logger.warning("%s failed, trying the next provider (%s)", model.name, type(exc).__name__)
+                errors.append(f"{model.name}: {type(exc).__name__}")
         raise AllProvidersFailed("; ".join(errors))
 
 
