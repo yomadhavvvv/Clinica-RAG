@@ -118,7 +118,7 @@ def ask_stream(
     llm: LLM | None = Depends(llm_dep),
 ):
     """Like POST /api/query, but streams server-sent events: `sources` (the chat id and the retrieved
-    passages), then `token` events with pieces of the answer as they are generated, then `done` with the
+    passages), then a `token` event with the completed answer after evidence checks, then `done` with the
     saved query (same shape as POST /api/query). `error` is sent instead of `done` if saving fails."""
     settings = get_settings()
     # The chat and retrieval are settled before the response starts, so errors are normal HTTP errors

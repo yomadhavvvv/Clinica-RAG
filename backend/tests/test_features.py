@@ -37,12 +37,12 @@ def test_stream_sends_sources_tokens_then_saved_answer(client):
     events = stream(client, "What are the core symptoms?")
     kinds = [e for e, _ in events]
     assert kinds[0] == "sources" and kinds[-1] == "done"
-    assert set(kinds[1:-1]) == {"token"} and len(kinds) >= 4
+    assert kinds == ["sources", "token", "done"]
 
     sources = events[0][1]["sources"]
     assert sources and sources[0]["filename"] == "cfs.txt"
     done = events[-1][1]
-    assert done["answer"] == "Fake answer." == "".join(d["text"] for e, d in events if e == "token").strip()
+    assert done["answer"] == "Fake answer [Source 1]." == "".join(d["text"] for e, d in events if e == "token").strip()
     assert done["llm"] == "fake:echo"
     assert done["sources"] == sources
     # The streamed answer is saved like a normal one
@@ -50,23 +50,67 @@ def test_stream_sends_sources_tokens_then_saved_answer(client):
 
 
 def test_stream_falls_back_before_first_token(client):
-    use_llm(chain(StubChatModel(error=RuntimeError("429 quota")), StubChatModel(reply="From Groq.")))
+    use_llm(chain(StubChatModel(error=RuntimeError("429 quota")), StubChatModel(reply="From Groq [Source 1].")))
     upload(client, "cfs.txt", CFS_TEXT)
     done = stream(client, "core symptoms")[-1][1]
-    assert done["answer"] == "From Groq."
+    assert done["answer"] == "From Groq [Source 1]."
     assert done["llm"] == "stub1"
 
 
-def test_stream_interrupted_mid_answer_keeps_partial_text(client):
+def test_stream_interrupted_mid_answer_shows_only_the_excerpts(client):
     first = StubChatModel(reply="Pacing is the main", fail_after=2)
     second = StubChatModel(reply="should not be used")
     use_llm(chain(first, second))
     upload(client, "cfs.txt", CFS_TEXT)
     done = stream(client, "What treatment uses pacing?")[-1][1]
-    assert done["answer"].startswith("Pacing is")
+    assert done["answer"].startswith("The generated answer was interrupted.")
+    assert "Pacing is" not in done["answer"]
     assert "interrupted" in done["answer"]
     assert done["llm"] == "stub0 (interrupted)"
     assert second.calls == 0  # no restart on another model once text has been shown
+
+
+@pytest.mark.parametrize("reply", [
+    "The fee is $99 [Source 1].",
+    "The fee is $15 [Source 2].",
+    "The fee is $15.",
+])
+def test_unverified_generated_text_is_not_displayed_or_saved(client, reply):
+    use_llm(chain(StubChatModel(reply=reply)))
+    upload(client, "reservations.txt", "The late fee is $15 for a standard reservation.")
+    question = "What is the fee for a standard reservation?"
+    response = client.post("/api/query", json={"question": question}).json()
+    events = stream(client, question)
+    done = events[-1][1]
+    assert response["answer"] == done["answer"]
+    assert response["llm"] == done["llm"] == "unverified_generation"
+    assert "$15" in done["answer"] and "could not be verified" in done["answer"]
+    assert reply not in "".join(data["text"] for event, data in events if event == "token")
+
+
+def test_generated_identifier_must_appear_in_its_cited_passage():
+    from app.rag.grounding import checked_answer
+
+    evidence = ["The spare fuses for LQ-704 are in Bin F7."]
+    assert checked_answer("Check Bin F8 [Source 1].", evidence, "Unknown.") is None
+    assert checked_answer("Check Bin F7 for LQ‑704 【Source 1】.", evidence, "Unknown.") is not None
+
+
+def test_valid_alternate_citation_and_numeric_evidence_are_kept(client):
+    use_llm(chain(StubChatModel(reply="The fee is $15【Source 1】.")))
+    upload(client, "reservations.txt", "The late fee is 15 dollars for a standard reservation.")
+    done = stream(client, "What is the fee for a standard reservation?")[-1][1]
+    assert done["answer"] == "The fee is $15[Source 1]."
+    assert done["llm"] == "stub0"
+
+
+def test_weak_semantic_score_can_return_direct_evidence_with_a_configured_model(client, fake_llm, monkeypatch):
+    upload(client, "service.txt", "Backup retention lasts 28 days.")
+    monkeypatch.setattr(get_settings(), "min_similarity", 0.99)
+    done = stream(client, "How long do you retain backups?")[-1][1]
+    assert "28 days" in done["answer"]
+    assert done["llm"] == "retrieval_only"
+    assert fake_llm.prompts == []
 
 
 def test_stream_when_all_providers_fail(client):

@@ -67,7 +67,7 @@ def test_query_uses_llm_with_retrieved_context(client, fake_llm):
     resp = client.post("/api/query", json={"question": "What are the core symptoms for diagnosis?"})
     assert resp.status_code == 200
     body = resp.json()
-    assert body["answer"] == "Fake answer."
+    assert body["answer"] == "Fake answer [Source 1]."
     assert body["llm"] == "fake:echo"
     assert body["sources"] and body["sources"][0]["filename"] == "cfs.txt"
     assert "post-exertional malaise" in fake_llm.prompts[0]
@@ -470,11 +470,11 @@ def test_query_falls_back_to_second_provider(client):
     from app.main import app
 
     app.dependency_overrides[llm_dep] = lambda: chain(
-        StubChatModel(error=RuntimeError("503")), StubChatModel(reply="Groq answer.")
+        StubChatModel(error=RuntimeError("503")), StubChatModel(reply="Groq answer [Source 1].")
     )
     upload(client, "cfs.txt", CFS_TEXT)
     body = client.post("/api/query", json={"question": "core symptoms"}).json()
-    assert body["answer"] == "Groq answer."
+    assert body["answer"] == "Groq answer [Source 1]."
     assert body["llm"] == "stub1"
 
 
@@ -516,7 +516,7 @@ def test_long_model_names_are_stored(client):
     from app.rag.llm import LLM, ChatModel
 
     long_name = "groq:" + "x" * 120
-    app.dependency_overrides[llm_dep] = lambda: LLM([ChatModel(long_name, StubChatModel(reply="ok"))])
+    app.dependency_overrides[llm_dep] = lambda: LLM([ChatModel(long_name, StubChatModel(reply="Supported statement [Source 1]."))])
     upload(client, "cfs.txt", CFS_TEXT)
     resp = client.post("/api/query", json={"question": "core symptoms"})
     assert resp.status_code == 200

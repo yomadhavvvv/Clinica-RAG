@@ -27,6 +27,7 @@ const LLM_LABELS: Record<string, string> = {
   retrieval_only: "retrieval only (no LLM)",
   similarity_cutoff: "below the similarity cutoff (LLM not called)",
   insufficient_evidence: "insufficient evidence (LLM not called)",
+  unverified_generation: "generated answer withheld (check sources)",
   partial_project_list: "partial project list (check sources)",
 };
 

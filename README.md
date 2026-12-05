@@ -21,7 +21,7 @@ What the web app does:
 - **Accounts**: everyone signs in, and each user's documents, chats and history are private to them.
 - **Chats**: questions are grouped into chats, each titled after its first question; rename, delete and page through them (30 at a time).
 - **Upload** PDF, DOCX and TXT files. **Scanned PDFs** (pages with no text layer) are read with Tesseract OCR, and the document list marks which ones were OCR'd.
-- **Streamed answers**: the retrieved sources appear first, then the answer as it is generated, labelled with the model that wrote it.
+- **Cited answers**: the chat sends the source passages first. Generated answers are shown after checking their citations, numbers, and identifiers. If those checks fail, the chat shows the relevant excerpts instead.
 - **Gemini → Groq fallback**: if a provider fails before it starts answering (quota, outage, timeout), the next one takes over. If all fail, the most relevant excerpts are shown instead.
 - **Grounded answers** share numbered sources. Without an LLM, the app ranks source sentences by the wording of the question and preserves supporting context across wrapped PDF lines.
 - **Project lists** can be read directly from a Projects section when entries have date ranges, repository links, labeled technology lines, or inline stacks followed by project bullets. The app cites each title and labels the source card as a Projects section match. A project list may be incomplete. If the app finds headings it cannot verify, it flags the partial result and shows the section excerpts for review.

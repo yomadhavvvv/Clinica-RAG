@@ -5,6 +5,7 @@ import io
 import json
 import re
 from dataclasses import dataclass
+from unicodedata import normalize
 from xml.sax.saxutils import escape
 from zipfile import ZipFile
 
@@ -136,7 +137,8 @@ CASES = [
 
 
 def failures(case: Case, result: dict) -> list[str]:
-    answer, sources = result["answer"], result["sources"]
+    answer, sources = normalize("NFKC", result["answer"]), result["sources"]
+    answer = re.sub(r"\$\s*(\d+(?:\.\d+)?)", r"\1 dollar", answer)
     if not case.include:
         return [] if refused(answer) else ["answered an unsupported question"]
     if refused(answer):
@@ -146,7 +148,7 @@ def failures(case: Case, result: dict) -> list[str]:
     problems += [f"quoted conflicting or stray text {fact!r}" for fact in case.exclude if mentions(answer, fact)]
 
     cited = []
-    for source_id in {int(value) for value in re.findall(r"\[Source (\d+)\]", answer)}:
+    for source_id in {int(value) for value in re.findall(r"(?:\[|【)\s*Source\s+(\d+)\s*(?:\]|】)", answer, re.IGNORECASE)}:
         if 0 < source_id <= len(sources):
             cited.append(sources[source_id - 1])
         else:

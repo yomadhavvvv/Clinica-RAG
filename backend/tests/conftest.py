@@ -46,12 +46,12 @@ class FakeLLM:
 
     def generate(self, prompt):
         self.prompts.append(prompt)
-        return "Fake answer.", self.name
+        return "Fake answer [Source 1].", self.name
 
     def stream(self, prompt):
         self.prompts.append(prompt)
         yield self.name, "Fake "
-        yield self.name, "answer."
+        yield self.name, "answer [Source 1]."
 
 
 @pytest.fixture(scope="session", autouse=True)
