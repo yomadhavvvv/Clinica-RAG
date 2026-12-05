@@ -189,6 +189,37 @@ def test_project_inventory_reads_full_section_and_respects_scope(client, other_c
     assert "Private Prototype" not in all_documents["answer"]
 
 
+@pytest.mark.no_llm
+def test_project_inventory_reads_titles_followed_by_date_ranges(client, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "min_similarity", 0.99)
+    upload(client, "resume.txt", (
+        "PROJECTS\n"
+        "Field Notes Planner Jul 2024 - Sep 2024\n"
+        "React, FastAPI, PostgreSQL\n"
+        "\x7f Built a dashboard for planning weekly trips.\n"
+        "Trail Condition Monitor | November 2025 – Present\n"
+        "React, TypeScript, PostgreSQL\n"
+        "\x7f Added a report for the trail crew.\n"
+        "Volunteer Sign-Up Console 03/2026 to 09/2026\n"
+        "TypeScript, Redis\n"
+        "CERTIFICATIONS\n"
+        "Workshop Certificate Jan 2023 - Feb 2023\n"
+    ))
+
+    response = client.post("/api/query", json={"question": "what are the name of the project"})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["llm"] == "retrieval_only"
+    lines = result["answer"].splitlines()[1:]
+    expected = ["Field Notes Planner", "Trail Condition Monitor", "Volunteer Sign-Up Console"]
+    assert [line.split(". ", 1)[1].split(" [Source ", 1)[0] for line in lines] == expected
+    for title, line in zip(expected, lines):
+        source_id = int(line.split("[Source ")[1].split("]")[0])
+        assert title in result["sources"][source_id - 1]["content"]
+
+
 def test_query_with_no_documents(client):
     body = client.post("/api/query", json={"question": "anything"}).json()
     assert body["sources"] == []

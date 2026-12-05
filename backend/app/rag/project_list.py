@@ -15,10 +15,17 @@ _SECTION_END = re.compile(
     r"certifications|publications|achievements|interests|volunteer(?:ing| experience)?|references)\s*:?\s*$",
     re.IGNORECASE | re.MULTILINE,
 )
+_MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+    r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+)
+_DATE = rf"(?:(?:{_MONTH}\.?[ \t]+|(?:0?[1-9]|1[0-2])/)?(?:19|20)[0-9]{{2}})"
+_DATE_RANGE = rf"{_DATE}[ \t]*(?:[-–—]|to)[ \t]*(?:{_DATE}|present|current|ongoing)"
 _TITLE = re.compile(
-    r"^[ \t]*(?:[-–—•][ \t]+)?(?P<title>[^\s\n][^\n]*?)[ \t]*(?:"
-    r"[|—–-][ \t]*(?:GitHub|GitLab|Source Code|Live Demo)\b[^\n]*"
-    r"|(?=\n[ \t]*(?:[-–—•][ \t]*)?(?:Tech Stack|Technologies)[ \t]*:))",
+    r"^[ \t]*(?:[-–—•\x7f][ \t]+)?(?P<title>[^\s\n][^\n]*?)(?:"
+    r"[ \t]*[|—–-][ \t]*(?:GitHub|GitLab|Source Code|Live Demo)\b[^\n]*"
+    rf"|[ \t]+{_DATE_RANGE}[ \t]*\r?$"
+    r"|[ \t]*(?=\r?\n[ \t]*(?:[-–—•\x7f][ \t]*)?(?:Tech Stack|Technologies)[ \t]*:))",
     re.IGNORECASE | re.MULTILINE,
 )
 _INTENT_WORDS = {"list", "name", "names", "show", "tell", "give", "what", "which", "title", "titles"}
@@ -90,7 +97,7 @@ def project_titles(
             section = section[:end.start()]
         seen: set[str] = set()
         for match in _TITLE.finditer(section):
-            title = " ".join(match["title"].split()).strip(" |—–:")
+            title = " ".join(match["title"].split()).strip(" |—–-:")
             if not title or title.casefold() in seen:
                 continue
             start, stop = (heading.end() + offset for offset in match.span("title"))
