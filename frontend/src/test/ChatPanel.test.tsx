@@ -49,6 +49,11 @@ describe("ChatPanel", () => {
     expect(screen.getByText("retrieval only (no LLM)")).toBeInTheDocument();
   });
 
+  it("identifies a partial project list", () => {
+    setup({ results: [result(1, { llm: "partial_project_list" })] });
+    expect(screen.getByText("partial project list (check sources)")).toBeInTheDocument();
+  });
+
   it("submits with Enter and clears the box; Shift+Enter adds a new line", async () => {
     const { props, user } = setup();
     const box = screen.getByRole("textbox", { name: "Question" });

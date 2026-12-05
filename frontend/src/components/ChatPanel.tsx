@@ -27,6 +27,7 @@ const LLM_LABELS: Record<string, string> = {
   retrieval_only: "retrieval only (no LLM)",
   similarity_cutoff: "below the similarity cutoff (LLM not called)",
   insufficient_evidence: "insufficient evidence (LLM not called)",
+  partial_project_list: "partial project list (check sources)",
 };
 
 export function llmLabel(llm: string): string {
@@ -80,7 +81,7 @@ export function ChatPanel({
           <div className="welcome">
             <h3>Ask about your documents</h3>
             <p className="muted">
-              Answers are based only on the documents you upload, and every answer lists the passages it used.
+              Ask for a fact from your uploads and use the cited passages to verify it. Some layouts may yield partial results.
             </p>
           </div>
         )}

@@ -18,7 +18,7 @@ from app.models import SEARCH_LANGUAGE, STATUS_FAILED, STATUS_READY, Chunk, Docu
 from app.rag.embeddings import Embedder
 from app.rag.llm import LLM, AllProvidersFailed
 from app.rag.loaders import extract_pages
-from app.rag.project_list import asks_for_project_titles, project_titles
+from app.rag.project_list import ProjectScan, SectionSource, asks_for_project_titles, project_titles
 
 logger = logging.getLogger(__name__)
 
@@ -250,12 +250,7 @@ def source_excerpts(retrieved: list[RetrievedChunk], question: str) -> str:
                     candidates.append((source, excerpt, matches, following))
 
     if not candidates:
-        # Semantic retrieval can find valid paraphrases that share no literal terms.
-        source = next((i for i, result in enumerate(retrieved, 1) if anchors <= _anchors(result.chunk.content)), None)
-        if source is None:
-            return NO_ANSWER
-        passage = " ".join(retrieved[source - 1].chunk.content.split())
-        return f"Closest source passage:\n\n[Source {source}] {passage}"
+        return NO_ANSWER
 
     # Common topic words should carry less weight than the terms that distinguish the question.
     frequency = Counter(word for _, _, matches, _ in candidates for word in matches)
@@ -307,6 +302,7 @@ class Answer:
 NO_LLM = "retrieval_only"
 LOW_SIMILARITY = "similarity_cutoff"
 INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+PARTIAL_PROJECT_LIST = "partial_project_list"
 ALL_FAILED = "all LLMs failed"
 
 
@@ -317,6 +313,35 @@ class Prepared:
     retrieved: list[RetrievedChunk]
     prompt: str = ""
     final: Answer | None = None
+
+
+def _project_answer(scan: ProjectScan) -> Answer:
+    sources: dict[int, tuple[int, RetrievedChunk]] = {}
+
+    def citation(evidence: SectionSource) -> str:
+        chunk, filename, similarity = evidence
+        if chunk.id not in sources:
+            sources[chunk.id] = len(sources) + 1, RetrievedChunk(
+                chunk, filename, similarity, section_match=True,
+            )
+        return f"[Source {sources[chunk.id][0]}]"
+
+    if scan.entries:
+        heading = "Project titles identified in the provided documents (the list may be incomplete):"
+        lines = [heading]
+        for index, (title, evidence) in enumerate(scan.entries, 1):
+            citations = " ".join(citation(source) for source in evidence)
+            lines.append(f"{index}. {title} {citations}")
+        label = PARTIAL_PROJECT_LIST if scan.review_sources else NO_LLM
+    else:
+        lines = ["I found a Projects section, but I could not reliably identify its titles."]
+        label = INSUFFICIENT_EVIDENCE
+
+    review = {source[0].id: source for source in scan.review_sources}
+    if review:
+        citations = " ".join(citation(source) for source in list(review.values())[:3])
+        lines.append(f"Check the Projects section for entries I could not verify. {citations}")
+    return Answer("\n".join(lines), label, [source for _, source in sources.values()])
 
 
 def prepare(
@@ -332,21 +357,10 @@ def prepare(
 ) -> Prepared:
     query_vector = embedder.embed([question])[0]
     if asks_for_project_titles(question):
-        entries = project_titles(db, user_id, document_ids, query_vector)
-        if entries:
-            sources: dict[int, tuple[int, RetrievedChunk]] = {}
-            lines = ["Projects listed in the provided documents:"]
-            for index, (title, evidence) in enumerate(entries, 1):
-                citations = []
-                for chunk, filename, similarity in evidence:
-                    if chunk.id not in sources:
-                        sources[chunk.id] = len(sources) + 1, RetrievedChunk(
-                            chunk, filename, similarity, section_match=True,
-                        )
-                    citations.append(f"[Source {sources[chunk.id][0]}]")
-                lines.append(f"{index}. {title} {' '.join(citations)}")
-            retrieved = [source for _, source in sources.values()]
-            return Prepared(retrieved, final=Answer("\n".join(lines), NO_LLM, retrieved))
+        scan = project_titles(db, user_id, document_ids, query_vector)
+        if scan.found_section:
+            answer = _project_answer(scan)
+            return Prepared(answer.retrieved, final=answer)
 
     retrieved = _ranked_chunks(db, query_vector, question, top_k, document_ids, user_id)
     if not retrieved:
@@ -378,7 +392,9 @@ def prepare(
                 return Prepared(retrieved, final=Answer(NO_ANSWER, INSUFFICIENT_EVIDENCE, retrieved))
 
     if llm is None:
-        return Prepared(retrieved, final=Answer(source_excerpts(retrieved, question), NO_LLM, retrieved))
+        quote = source_excerpts(retrieved, question)
+        label = INSUFFICIENT_EVIDENCE if quote == NO_ANSWER else NO_LLM
+        return Prepared(retrieved, final=Answer(quote, label, retrieved))
 
     context = "\n\n".join(f"[Source {i}]: {r.chunk.content}" for i, r in enumerate(retrieved, 1))
     prompt = PROMPT_TEMPLATE.format(no_answer=NO_ANSWER, context=context, question=question)

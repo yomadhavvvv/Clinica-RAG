@@ -1,7 +1,8 @@
 """Recognize project-title questions and read titles from a document's Projects section."""
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
 from itertools import groupby
 
 from sqlalchemy import select
@@ -72,8 +73,8 @@ def _join_chunks(chunks: list[Chunk]) -> tuple[str, list[int]]:
     return text, starts
 
 
-def _title_spans(section: str) -> Iterator[tuple[str, int, int]]:
-    """Identify title text after removing the separate metadata on each line."""
+def _title_spans(section: str) -> Iterator[tuple[str | None, int, int]]:
+    """Return titles and heading-like lines that the parser cannot verify."""
     lines = list(re.finditer(r"[^\r\n]+", section))
     for index, line in enumerate(lines):
         raw = line[0]
@@ -100,6 +101,15 @@ def _title_spans(section: str) -> Iterator[tuple[str, int, int]]:
         elif _TECH_LINE.match(following) and not value.endswith((".", "!", "?", ":", ";", ",")):
             end = len(value)
         else:
+            # A standalone line introducing bullets can be an unmarked title. Keep its
+            # source for review without promoting that line to a confirmed project.
+            if (
+                _ENTRY_BULLET.match(following)
+                and not _ENTRY_BULLET.match(raw.lstrip())
+                and not _INLINE_STACK.fullmatch(value)
+                and not value.endswith((".", "!", "?", ":", ";", ","))
+            ):
+                yield None, line.start() + prefix, line.end()
             continue
 
         title = " ".join(value[:end].strip(" |—–-:").split())
@@ -107,10 +117,36 @@ def _title_spans(section: str) -> Iterator[tuple[str, int, int]]:
             yield title, line.start() + prefix, line.start() + prefix + end
 
 
+SectionSource = tuple[Chunk, str, float]
+
+
+@dataclass
+class ProjectScan:
+    found_section: bool
+    entries: list[tuple[str, list[SectionSource]]] = field(default_factory=list)
+    review_sources: list[SectionSource] = field(default_factory=list)
+
+
+def _covering_sources(
+    document_rows: Sequence, starts: list[int], start: int, stop: int,
+) -> list[SectionSource]:
+    evidence = []
+    for offset, (chunk, filename, cosine_distance) in zip(starts, document_rows):
+        if offset >= stop:
+            break
+        chunk_end = offset + len(chunk.content)
+        if chunk_end > start:
+            evidence.append((chunk, filename, 1.0 - float(cosine_distance)))
+            if chunk_end >= stop:
+                break
+            start = chunk_end
+    return evidence
+
+
 def project_titles(
     db: Session, user_id: int, document_ids: list[int] | None, query_vector: list[float],
-) -> list[tuple[str, list[tuple[Chunk, str, float]]]]:
-    """Return verbatim titles and their covering chunks, within the active document scope."""
+) -> ProjectScan:
+    """Read the scoped Projects sections and keep separate evidence for uncertain entries."""
     anchor = aliased(Chunk)
     has_projects = select(anchor.id).where(
         anchor.document_id == Document.id, anchor.content.op("~*")(_PROJECT_HEADING),
@@ -126,10 +162,10 @@ def project_titles(
     if document_ids:
         statement = statement.where(Document.id.in_(document_ids))
     rows = db.execute(statement).all()
+    scan = ProjectScan(found_section=bool(rows))
     if len(rows) > _MAX_CHUNKS:
-        return []
+        return scan
 
-    entries = []
     for _, group in groupby(rows, key=lambda row: row[0].document_id):
         document_rows = list(group)
         chunks = [row[0] for row in document_rows]
@@ -142,21 +178,14 @@ def project_titles(
             section = section[:end.start()]
         seen: set[str] = set()
         for title, start, stop in _title_spans(section):
-            if title.casefold() in seen:
-                continue
-            start += heading.end()
-            stop += heading.end()
-            evidence = []
-            for index, (chunk, filename, cosine_distance) in enumerate(document_rows):
-                if starts[index] >= stop:
-                    break
-                chunk_end = starts[index] + len(chunk.content)
-                if chunk_end > start:
-                    evidence.append((chunk, filename, 1.0 - float(cosine_distance)))
-                    if chunk_end >= stop:
-                        break
-                    start = chunk_end
-            if evidence:
-                entries.append((title, evidence))
+            evidence = _covering_sources(document_rows, starts, start + heading.end(), stop + heading.end())
+            if title is None:
+                scan.review_sources.extend(evidence)
+            elif title.casefold() not in seen and evidence:
+                scan.entries.append((title, evidence))
                 seen.add(title.casefold())
-    return entries
+        if not seen:
+            scan.review_sources.extend(
+                _covering_sources(document_rows, starts, heading.start(), heading.end() + len(section))[:2]
+            )
+    return scan

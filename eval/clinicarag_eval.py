@@ -228,7 +228,7 @@ def run_smoke(args) -> None:
     ans = [r for r in rows if r["answerable"]]
     una = [r for r in rows if not r["answerable"]]
     pages = [r for r in ans if "page_hit" in r]
-    llm_calls = sum(r["llm"] not in ("similarity_cutoff", "insufficient_evidence", "retrieval_only") for r in rows)
+    llm_calls = sum(r["llm"] not in ("similarity_cutoff", "insufficient_evidence", "partial_project_list", "retrieval_only") for r in rows)
     summary = {
         "hit_at_1": sum(r["rank"] == 1 for r in ans) / len(ans),
         "hit_at_k": sum(r["rank"] is not None for r in ans) / len(ans),

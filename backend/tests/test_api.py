@@ -308,6 +308,40 @@ def test_project_inventory_reads_inline_technology_columns(client):
     assert "Rooftop Weather Logger" in result["sources"][0]["content"]
 
 
+@pytest.mark.no_llm
+@pytest.mark.parametrize("include_confirmed", [True, False])
+def test_project_list_reports_unverified_entries_and_cites_the_pdf(client, include_confirmed):
+    import pymupdf
+
+    text = "PROJECTS\n"
+    if include_confirmed:
+        text += "Cedar Event Planner | GitHub January 2026\n- Scheduled community events.\n\n"
+    text += "Narrow Gauge Archive\n- Catalogued historic railway timetables."
+    with pymupdf.open() as document:
+        page = document.new_page()
+        page.insert_text((40, 60), text)
+        data = document.tobytes()
+    uploaded = client.post("/api/documents", files={"file": ("portfolio.pdf", data, "application/pdf")})
+    assert uploaded.status_code == 202
+    result = client.post("/api/query", json={
+        "question": "What are the names of the projects?",
+        "document_ids": [uploaded.json()["id"]],
+    }).json()
+
+    if include_confirmed:
+        assert result["llm"] == "partial_project_list"
+        assert "Cedar Event Planner" in result["answer"]
+        assert "may be incomplete" in result["answer"]
+    else:
+        assert result["llm"] == "insufficient_evidence"
+        assert "could not reliably identify" in result["answer"]
+    assert "Narrow Gauge Archive" not in result["answer"]
+    assert any(
+        source["section_match"] and source["page"] == 1 and "Narrow Gauge Archive" in source["content"]
+        for source in result["sources"]
+    )
+
+
 def test_query_with_no_documents(client):
     body = client.post("/api/query", json={"question": "anything"}).json()
     assert body["sources"] == []
