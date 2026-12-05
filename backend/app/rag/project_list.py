@@ -4,6 +4,7 @@ import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from itertools import groupby
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased
@@ -48,9 +49,23 @@ _LIST_WORDS = _INTENT_WORDS | {
 _MAX_CHUNKS = 512
 
 
-def asks_for_project_titles(question: str) -> bool:
+_COUNT_WORDS = _LIST_WORDS | {"count", "does", "how", "many", "no", "number", "there", "total"}
+
+
+def project_question(question: str) -> Literal["count", "list"] | None:
     words = set(re.findall(r"[^\W_]+", question.casefold()))
-    return bool(words & {"project", "projects"} and words & _INTENT_WORDS and words <= _LIST_WORDS)
+    if not words & {"project", "projects"}:
+        return None
+    count = (
+        {"how", "many"} <= words
+        or bool(words & {"count", "number", "total"})
+        or bool(re.search(r"\bno[.]?\s+of\b", question, re.IGNORECASE))
+    )
+    if count and words <= _COUNT_WORDS:
+        return "count"
+    if words & _INTENT_WORDS and words <= _LIST_WORDS:
+        return "list"
+    return None
 
 
 def _join_chunks(chunks: list[Chunk]) -> tuple[str, list[int]]:
@@ -84,15 +99,16 @@ def _title_spans(section: str) -> Iterator[tuple[str | None, int, int]]:
             continue
 
         following = lines[index + 1][0].strip() if index + 1 < len(lines) else ""
+        date = _DATE_SUFFIX.search(value)
         link = _LINK_SUFFIX.search(value)
         if link and not (
-            link["separator"] or "|" in raw[:prefix] or _ROLE_LINE.fullmatch(following)
+            link["separator"] or "|" in raw[:prefix] or date or _ROLE_LINE.fullmatch(following)
             or _DATE_SUFFIX.fullmatch(following)
         ):
             link = None
 
         # Find the full date before splitting the title, so a date-only line leaves no title.
-        suffix = link or _DATE_SUFFIX.search(value)
+        suffix = link or date
         header = value[:suffix.start()] if suffix is not None else value
         name, separator, stack = header.partition("|")
         inline_stack = bool(separator and _INLINE_STACK.fullmatch(stack.strip()))

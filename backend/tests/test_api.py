@@ -342,6 +342,48 @@ def test_project_list_reports_unverified_entries_and_cites_the_pdf(client, inclu
     )
 
 
+@pytest.mark.parametrize("question", [
+    "What is the no. of projects?",
+    "How many projects are listed in this resume?",
+    "Count the projects",
+])
+def test_counts_projects_from_sources_before_the_similarity_cutoff(client, fake_llm, monkeypatch, question):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "min_similarity", 0.99)
+    upload(client, "portfolio.txt", (
+        "PROJECTS\n"
+        "Trail Map Viewer GitHub Jul 2024 - Sep 2024\n"
+        "Python, Streamlit\n"
+        "Volunteer Scheduling Console | GitHub October 2025\n"
+        "CERTIFICATIONS\n"
+        "GIS Training Jan 2024 - Feb 2024\n"
+    ))
+    answer = client.post("/api/query", json={"question": question}).json()
+    assert answer["answer"].splitlines() == [
+        "I identified 2 projects in the Projects section:",
+        "1. Trail Map Viewer [Source 1]",
+        "2. Volunteer Scheduling Console [Source 1]",
+    ]
+    assert answer["sources"][0]["section_match"]
+    assert fake_llm.prompts == []
+
+
+@pytest.mark.no_llm
+def test_count_reports_a_lower_bound_for_unverified_headings(client):
+    upload(client, "portfolio.txt", (
+        "PROJECTS\n"
+        "Cedar Event Planner | GitHub January 2026\n"
+        "- Scheduled community events.\n"
+        "Narrow Gauge Archive\n"
+        "- Catalogued historic railway timetables."
+    ))
+    answer = client.post("/api/query", json={"question": "How many projects are there?"}).json()
+    assert answer["llm"] == "partial_project_list"
+    assert answer["answer"].startswith("I could verify at least 1 project. The total may be higher:")
+    assert any("Narrow Gauge Archive" in source["content"] for source in answer["sources"])
+
+
 def test_query_with_no_documents(client):
     body = client.post("/api/query", json={"question": "anything"}).json()
     assert body["sources"] == []

@@ -18,7 +18,7 @@ from app.models import SEARCH_LANGUAGE, STATUS_FAILED, STATUS_READY, Chunk, Docu
 from app.rag.embeddings import Embedder
 from app.rag.llm import LLM, AllProvidersFailed
 from app.rag.loaders import extract_pages
-from app.rag.project_list import ProjectScan, SectionSource, asks_for_project_titles, project_titles
+from app.rag.project_list import ProjectScan, SectionSource, project_question, project_titles
 
 logger = logging.getLogger(__name__)
 
@@ -315,7 +315,7 @@ class Prepared:
     final: Answer | None = None
 
 
-def _project_answer(scan: ProjectScan) -> Answer:
+def _project_answer(scan: ProjectScan, *, count_requested: bool) -> Answer:
     sources: dict[int, tuple[int, RetrievedChunk]] = {}
 
     def citation(evidence: SectionSource) -> str:
@@ -328,6 +328,13 @@ def _project_answer(scan: ProjectScan) -> Answer:
 
     if scan.entries:
         heading = "Project titles identified in the provided documents (the list may be incomplete):"
+        if count_requested:
+            count = len(scan.entries)
+            projects = "project" if count == 1 else "projects"
+            if scan.review_sources:
+                heading = f"I could verify at least {count} {projects}. The total may be higher:"
+            else:
+                heading = f"I identified {count} {projects} in the Projects section:"
         lines = [heading]
         for index, (title, evidence) in enumerate(scan.entries, 1):
             citations = " ".join(citation(source) for source in evidence)
@@ -356,10 +363,10 @@ def prepare(
     user_id: int,
 ) -> Prepared:
     query_vector = embedder.embed([question])[0]
-    if asks_for_project_titles(question):
+    if intent := project_question(question):
         scan = project_titles(db, user_id, document_ids, query_vector)
         if scan.found_section:
-            answer = _project_answer(scan)
+            answer = _project_answer(scan, count_requested=intent == "count")
             return Prepared(answer.retrieved, final=answer)
 
     retrieved = _ranked_chunks(db, query_vector, question, top_k, document_ids, user_id)
