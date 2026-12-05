@@ -20,6 +20,7 @@ export interface Source {
   chunk_index: number;
   similarity: number;
   content: string;
+  section_match?: boolean;
 }
 
 export interface QueryResult {

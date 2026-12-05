@@ -103,6 +103,7 @@ class RetrievedChunk:
     chunk: Chunk
     filename: str
     similarity: float
+    section_match: bool = False
 
 
 def retrieve(
@@ -339,7 +340,9 @@ def prepare(
                 citations = []
                 for chunk, filename, similarity in evidence:
                     if chunk.id not in sources:
-                        sources[chunk.id] = len(sources) + 1, RetrievedChunk(chunk, filename, similarity)
+                        sources[chunk.id] = len(sources) + 1, RetrievedChunk(
+                            chunk, filename, similarity, section_match=True,
+                        )
                     citations.append(f"[Source {sources[chunk.id][0]}]")
                 lines.append(f"{index}. {title} {' '.join(citations)}")
             retrieved = [source for _, source in sources.values()]

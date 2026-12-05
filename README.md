@@ -24,7 +24,7 @@ What the web app does:
 - **Streamed answers**: the retrieved sources appear first, then the answer as it is generated, labelled with the model that wrote it.
 - **Gemini → Groq fallback**: if a provider fails before it starts answering (quota, outage, timeout), the next one takes over. If all fail, the most relevant excerpts are shown instead.
 - **Grounded answers** share numbered sources. Without an LLM, the app ranks source sentences by the wording of the question and preserves supporting context across wrapped PDF lines.
-- **Project lists** can be read directly from a Projects section when entries have date ranges, repository links, or technology labels. The app checks the section across chunks and cites the individual titles.
+- **Project lists** can be read directly from a Projects section when entries have date ranges, repository links, labeled technology lines, or inline stacks followed by project bullets. The app cites each title and labels the source card as a Projects section match.
 - **Evidence checks** combine semantic and keyword retrieval. Weak vector matches cannot trigger generation. When the question's key terms appear together in a passage, retrieval-only mode can quote that passage directly.
 - **Search scope**: tick documents to search only those.
 - **History**: each chat loads 20 questions at a time ("Load earlier questions"); single questions can be deleted.

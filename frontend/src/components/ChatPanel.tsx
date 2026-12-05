@@ -138,7 +138,9 @@ function Sources({ sources }: { sources: Source[] }) {
             <div className="source-meta">
               <strong>{s.filename}</strong>
               {s.page !== null && <span> · page {s.page}</span>}
-              <span className="muted"> · similarity {s.similarity.toFixed(3)}</span>
+              <span className="muted">
+                {s.section_match ? " · Projects section" : ` · similarity ${s.similarity.toFixed(3)}`}
+              </span>
             </div>
             <blockquote>{s.content}</blockquote>
           </li>

@@ -36,6 +36,7 @@ class SourceOut(BaseModel):
     chunk_index: int
     similarity: float
     content: str
+    section_match: bool = False
 
 
 class QueryOut(BaseModel):

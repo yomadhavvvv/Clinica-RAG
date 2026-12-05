@@ -31,6 +31,7 @@ def _sources(retrieved: list[RetrievedChunk]) -> list[dict]:
             "page": r.chunk.page,
             "chunk_index": r.chunk.chunk_index,
             "similarity": round(r.similarity, 4),
+            "section_match": r.section_match,
             "content": r.chunk.content,
         }
         for i, r in enumerate(retrieved, 1)

@@ -34,6 +34,9 @@ _TECH_LINE = re.compile(
     r"^[ \t]*(?:[-–—•\x7f][ \t]*)?(?:Tech Stack|Technologies(?:[ \t]*/[ \t]*Tools Used)?)[ \t]*:",
     re.IGNORECASE,
 )
+_TECH_ITEM = r"[A-Za-z0-9][A-Za-z0-9+#./ &()_-]{0,39}"
+_INLINE_STACK = re.compile(rf"(?:{_TECH_ITEM},[ \t]*)+{_TECH_ITEM}")
+_ENTRY_BULLET = re.compile(r"^[-–—•*\x7f][ \t]+")
 _ROLE_LINE = re.compile(r"(?:role[ \t]*:.*|lead developer|individual project|team project|team lead)", re.IGNORECASE)
 _INTENT_WORDS = {"list", "name", "names", "show", "tell", "give", "what", "which", "title", "titles"}
 _LIST_WORDS = _INTENT_WORDS | {
@@ -89,8 +92,11 @@ def _title_spans(section: str) -> Iterator[tuple[str, int, int]]:
 
         # Find the full date before splitting the title, so a date-only line leaves no title.
         suffix = link or _DATE_SUFFIX.search(value)
-        if suffix is not None:
-            end = suffix.start()
+        header = value[:suffix.start()] if suffix is not None else value
+        name, separator, stack = header.partition("|")
+        inline_stack = bool(separator and _INLINE_STACK.fullmatch(stack.strip()))
+        if suffix is not None or (inline_stack and _ENTRY_BULLET.match(following)):
+            end = len(name) if inline_stack else len(header)
         elif _TECH_LINE.match(following) and not value.endswith((".", "!", "?", ":", ";", ",")):
             end = len(value)
         else:

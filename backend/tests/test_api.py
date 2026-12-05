@@ -286,6 +286,28 @@ def test_project_inventory_reads_link_labels_and_ignores_separate_date_rows(clie
         assert name in result["sources"][source_id - 1]["content"]
 
 
+@pytest.mark.no_llm
+def test_project_inventory_reads_inline_technology_columns(client):
+    upload(client, "engineering.txt", (
+        "PROJECTS\n"
+        "Rooftop Weather Logger | C, FreeRTOS, ESP32/STM32, I2C, UART\n"
+        "• Records wind and rain readings.\n"
+        "Museum Ticket Planner | Python, FastAPI, PostgreSQL | GitHub Jul 2024 – Sep 2024\n"
+        "• Schedules visits and assigns ticket numbers.\n"
+        "EDUCATION\n"
+        "Example College | Mathematics, Statistics, Computing\n"
+    ))
+    response = client.post("/api/query", json={"question": "what are the names of the projects?"})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["answer"].splitlines()[1:] == [
+        "1. Rooftop Weather Logger [Source 1]",
+        "2. Museum Ticket Planner [Source 1]",
+    ]
+    assert result["sources"][0]["section_match"] is True
+    assert "Rooftop Weather Logger" in result["sources"][0]["content"]
+
+
 def test_query_with_no_documents(client):
     body = client.post("/api/query", json={"question": "anything"}).json()
     assert body["sources"] == []
