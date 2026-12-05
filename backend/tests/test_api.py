@@ -155,6 +155,40 @@ def test_excerpts_keep_the_following_sentence_when_it_supplies_the_detail(client
     assert "The folder is kept in Cabinet 4." in result["answer"]
 
 
+def test_project_inventory_reads_full_section_and_respects_scope(client, other_client, fake_llm, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "min_similarity", 0.99)
+    scoped = upload(client, "portfolio.txt", (
+        "Projects\n"
+        "Campus Navigation Tool — GitHub January 2026\n"
+        "- Tech Stack: Python\n"
+        + ("- Built an offline map for new students and wrote documentation for volunteers.\n" * 12)
+        + "Event Scheduling Console\n"
+        "- Tech Stack: JavaScript\n"
+        "- Added recurring activities and sign-up lists.\n"
+        "Leadership & Extracurricular\n"
+        "Outreach Committee — GitHub\n"
+    )).json()
+    upload(client, "other.txt", "Projects\nTransit Planner — GitHub\n")
+    upload(other_client, "private.txt", "Projects\nPrivate Prototype — GitHub\n")
+
+    result = client.post("/api/query", json={
+        "question": "what are the name of the project", "document_ids": [scoped["id"]], "top_k": 1,
+    }).json()
+    assert result["llm"] == "retrieval_only" and fake_llm.prompts == []
+    for title in ("Campus Navigation Tool", "Event Scheduling Console"):
+        line = next(line for line in result["answer"].splitlines() if title in line)
+        source_id = int(line.split("[Source ")[1].split("]")[0])
+        source = result["sources"][source_id - 1]
+        assert source["document_id"] == scoped["id"] and title in source["content"]
+    assert "Outreach Committee" not in result["answer"]
+    assert "Transit Planner" not in result["answer"]
+    all_documents = client.post("/api/query", json={"question": "list all project titles"}).json()
+    assert "Transit Planner" in all_documents["answer"]
+    assert "Private Prototype" not in all_documents["answer"]
+
+
 def test_query_with_no_documents(client):
     body = client.post("/api/query", json={"question": "anything"}).json()
     assert body["sources"] == []

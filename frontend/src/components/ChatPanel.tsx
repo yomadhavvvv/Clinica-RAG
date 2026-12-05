@@ -25,7 +25,7 @@ interface Props {
 
 const LLM_LABELS: Record<string, string> = {
   retrieval_only: "retrieval only (no LLM)",
-  similarity_cutoff: "no relevant passage found (LLM not called)",
+  similarity_cutoff: "below the similarity cutoff (LLM not called)",
 };
 
 export function llmLabel(llm: string): string {
