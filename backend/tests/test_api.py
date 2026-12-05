@@ -256,6 +256,36 @@ def test_keyword_search_recovers_evidence_outside_the_vector_pool(client, monkey
     assert [source["filename"] for source in response.json()] == ["ticket.txt"]
 
 
+@pytest.mark.no_llm
+def test_project_inventory_reads_link_labels_and_ignores_separate_date_rows(client):
+    upload(client, "portfolio.txt", (
+        "PROJECTS\n"
+        "|Garden Planner – Watering Calendar Github\n"
+        "Lead Developer\n"
+        "Oct 2025 - Nov 2025\n"
+        "Created a weekly watering calendar.\n"
+        "Technologies / Tools Used : Python, Git, GitHub\n"
+        "|Library Search GitHub\n"
+        "Individual Project\n"
+        "Dec 2025 - Feb 2026\n"
+        "Technologies / Tools Used : Python, PostgreSQL\n"
+        "Feb 2026\n"
+        "Tech Stack: SQL\n"
+        "SKILLS\n"
+        "Jan 2025 - Mar 2025\n"
+    ))
+    response = client.post("/api/query", json={"question": "what are the names of the projects?"})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["llm"] == "retrieval_only"
+    lines = result["answer"].splitlines()[1:]
+    names = [line.split(". ", 1)[1].split(" [Source ", 1)[0] for line in lines]
+    assert names == ["Garden Planner – Watering Calendar", "Library Search"]
+    for name, line in zip(names, lines):
+        source_id = int(line.split("[Source ")[1].split("]")[0])
+        assert name in result["sources"][source_id - 1]["content"]
+
+
 def test_query_with_no_documents(client):
     body = client.post("/api/query", json={"question": "anything"}).json()
     assert body["sources"] == []

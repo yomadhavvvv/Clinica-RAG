@@ -1,6 +1,7 @@
 """Recognize project-title questions and read titles from a document's Projects section."""
 
 import re
+from collections.abc import Iterator
 from itertools import groupby
 
 from sqlalchemy import select
@@ -21,13 +22,19 @@ _MONTH = (
 )
 _DATE = rf"(?:(?:{_MONTH}\.?[ \t]+|(?:0?[1-9]|1[0-2])/)?(?:19|20)[0-9]{{2}})"
 _DATE_RANGE = rf"{_DATE}[ \t]*(?:[-–—]|to)[ \t]*(?:{_DATE}|present|current|ongoing)"
-_TITLE = re.compile(
-    r"^[ \t]*(?:[-–—•\x7f][ \t]+)?(?P<title>[^\s\n][^\n]*?)(?:"
-    r"[ \t]*[|—–-][ \t]*(?:GitHub|GitLab|Source Code|Live Demo)\b[^\n]*"
-    rf"|[ \t]+{_DATE_RANGE}[ \t]*\r?$"
-    r"|[ \t]*(?=\r?\n[ \t]*(?:[-–—•\x7f][ \t]*)?(?:Tech Stack|Technologies)[ \t]*:))",
-    re.IGNORECASE | re.MULTILINE,
+_TITLE_PREFIX = re.compile(r"^[ \t]*(?:\|[ \t]*|[-–—•\x7f][ \t]+)?")
+_DATE_SUFFIX = re.compile(rf"(?<!\S){_DATE_RANGE}[ \t]*$", re.IGNORECASE)
+_DATE_ONLY = re.compile(rf"(?:{_DATE}|{_MONTH}\.?)", re.IGNORECASE)
+_LINK_SUFFIX = re.compile(
+    rf"(?:(?P<separator>[ \t]*[|—–-][ \t]*)|[ \t]+)(?:GitHub|GitLab|Source Code|Live Demo)"
+    rf"(?:[ \t]+(?:{_DATE_RANGE}|{_DATE}))?[ \t]*$",
+    re.IGNORECASE,
 )
+_TECH_LINE = re.compile(
+    r"^[ \t]*(?:[-–—•\x7f][ \t]*)?(?:Tech Stack|Technologies(?:[ \t]*/[ \t]*Tools Used)?)[ \t]*:",
+    re.IGNORECASE,
+)
+_ROLE_LINE = re.compile(r"(?:role[ \t]*:.*|lead developer|individual project|team project|team lead)", re.IGNORECASE)
 _INTENT_WORDS = {"list", "name", "names", "show", "tell", "give", "what", "which", "title", "titles"}
 _LIST_WORDS = _INTENT_WORDS | {
     "a", "all", "an", "are", "can", "could", "cv", "document", "file", "here", "in", "included", "is",
@@ -60,6 +67,38 @@ def _join_chunks(chunks: list[Chunk]) -> tuple[str, list[int]]:
         text += chunk.content[overlap:]
         previous = chunk
     return text, starts
+
+
+def _title_spans(section: str) -> Iterator[tuple[str, int, int]]:
+    """Identify title text after removing the separate metadata on each line."""
+    lines = list(re.finditer(r"[^\r\n]+", section))
+    for index, line in enumerate(lines):
+        raw = line[0]
+        prefix = _TITLE_PREFIX.match(raw).end()
+        value = raw[prefix:].rstrip()
+        if not value or _DATE_ONLY.fullmatch(value) or _TECH_LINE.match(raw) or _ROLE_LINE.fullmatch(value):
+            continue
+
+        following = lines[index + 1][0].strip() if index + 1 < len(lines) else ""
+        link = _LINK_SUFFIX.search(value)
+        if link and not (
+            link["separator"] or "|" in raw[:prefix] or _ROLE_LINE.fullmatch(following)
+            or _DATE_SUFFIX.fullmatch(following)
+        ):
+            link = None
+
+        # Find the full date before splitting the title, so a date-only line leaves no title.
+        suffix = link or _DATE_SUFFIX.search(value)
+        if suffix is not None:
+            end = suffix.start()
+        elif _TECH_LINE.match(following) and not value.endswith((".", "!", "?", ":", ";", ",")):
+            end = len(value)
+        else:
+            continue
+
+        title = " ".join(value[:end].strip(" |—–-:").split())
+        if title:
+            yield title, line.start() + prefix, line.start() + prefix + end
 
 
 def project_titles(
@@ -96,11 +135,11 @@ def project_titles(
         if end := _SECTION_END.search(section):
             section = section[:end.start()]
         seen: set[str] = set()
-        for match in _TITLE.finditer(section):
-            title = " ".join(match["title"].split()).strip(" |—–-:")
-            if not title or title.casefold() in seen:
+        for title, start, stop in _title_spans(section):
+            if title.casefold() in seen:
                 continue
-            start, stop = (heading.end() + offset for offset in match.span("title"))
+            start += heading.end()
+            stop += heading.end()
             evidence = []
             for index, (chunk, filename, cosine_distance) in enumerate(document_rows):
                 if starts[index] >= stop:
