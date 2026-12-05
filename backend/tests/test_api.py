@@ -130,7 +130,7 @@ def test_excerpts_keep_single_digit_terms_that_distinguish_questions(client):
 
 
 @pytest.mark.no_llm
-def test_low_similarity_excerpt_requires_specific_phrase(client, monkeypatch):
+def test_low_similarity_excerpt_requires_direct_evidence(client, monkeypatch):
     from app.config import get_settings
 
     monkeypatch.setattr(get_settings(), "min_similarity", 0.99)
@@ -218,6 +218,42 @@ def test_project_inventory_reads_titles_followed_by_date_ranges(client, monkeypa
     for title, line in zip(expected, lines):
         source_id = int(line.split("[Source ")[1].split("]")[0])
         assert title in result["sources"][source_id - 1]["content"]
+
+
+@pytest.mark.no_llm
+def test_weak_semantic_match_can_use_a_field_but_rejects_a_related_topic(client, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "min_similarity", 0.99)
+    upload(client, "record.txt", "The CGPA is 8.7. Skills include Microsoft Azure.")
+    grade = client.post("/api/query", json={"question": "What is the CGPA listed in the resume?"}).json()
+    absent = client.post("/api/query", json={"question": "Which Microsoft Azure certification is listed?"}).json()
+    assert grade["llm"] == "retrieval_only" and "8.7" in grade["answer"]
+    assert grade["sources"][0]["filename"] == "record.txt"
+    assert absent["llm"] == "similarity_cutoff" and "cannot answer" in absent["answer"]
+
+
+def test_keyword_search_recovers_evidence_outside_the_vector_pool(client, monkeypatch):
+    from app.config import get_settings
+    from app.deps import embedder_dep
+    from app.main import app
+
+    class TestEmbedder:
+        def embed(self, texts):
+            dimension = get_settings().embedding_dim
+            return [
+                ([0.93, 0.37] if text.startswith("Ticket ZX42") else [1.0, 0.0]) + [0.0] * (dimension - 2)
+                for text in texts
+            ]
+
+    monkeypatch.setitem(app.dependency_overrides, embedder_dep, TestEmbedder)
+    for index in range(17):
+        upload(client, f"unrelated-{index}.txt", "This document describes previous activity.")
+    upload(client, "ticket.txt", "Ticket ZX42 has been resolved.")
+
+    response = client.post("/api/search", json={"question": "What is the status of ZX42?", "top_k": 1})
+    assert response.status_code == 200
+    assert [source["filename"] for source in response.json()] == ["ticket.txt"]
 
 
 def test_query_with_no_documents(client):

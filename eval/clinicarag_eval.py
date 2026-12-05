@@ -207,7 +207,7 @@ def run_smoke(args) -> None:
                 "answer": result["answer"],
                 "llm": result["llm"],
                 "latency": round(seconds, 2),
-                "top_similarity": result["sources"][0]["similarity"] if result["sources"] else None,
+                "top_similarity": max((source["similarity"] for source in result["sources"]), default=None),
                 "sources": [(s["filename"], s["page"], s["similarity"]) for s in result["sources"]],
                 "refused": refused(result["answer"]),
             }
@@ -228,7 +228,7 @@ def run_smoke(args) -> None:
     ans = [r for r in rows if r["answerable"]]
     una = [r for r in rows if not r["answerable"]]
     pages = [r for r in ans if "page_hit" in r]
-    llm_calls = sum(r["llm"] not in ("similarity_cutoff", "retrieval_only") for r in rows)
+    llm_calls = sum(r["llm"] not in ("similarity_cutoff", "insufficient_evidence", "retrieval_only") for r in rows)
     summary = {
         "hit_at_1": sum(r["rank"] == 1 for r in ans) / len(ans),
         "hit_at_k": sum(r["rank"] is not None for r in ans) / len(ans),
@@ -336,7 +336,7 @@ def run_pubmedqa(args) -> None:
                 "pmid": pmid,
                 "answerable": pmid not in held_out,
                 "rank": ranked.index(pmid) + 1 if pmid in ranked else None,
-                "top_similarity": hits[0]["similarity"] if hits else 0.0,
+                "top_similarity": max((source["similarity"] for source in hits), default=0.0),
             })
             if i % 200 == 0:
                 print(f"  searched {i}/{len(pmids)}", flush=True)

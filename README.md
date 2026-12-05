@@ -1,6 +1,6 @@
 # ClinicaRAG
 
-ClinicaRAG is a document question-answering app. Upload a PDF, DOCX, or TXT file, ask a question, and inspect the passages behind the answer. The web app supports private workspaces, scanned-PDF OCR, semantic search, citations, and chat history. It can stream generated answers when an LLM is configured or return relevant excerpts without any inference API.
+ClinicaRAG is a document question-answering app. Upload a PDF, DOCX, or TXT file, ask a question, and inspect the passages behind the answer. The web app supports private workspaces, scanned-PDF OCR, semantic and keyword search, citations, and chat history. It can stream generated answers when an LLM is configured or return relevant excerpts without any inference API.
 
 **Portfolio demo** · Deployment instructions and a recruiter walkthrough are in the [₹0 hosting guide](deploy/README.md). That guide includes the public URL verification steps.
 
@@ -25,7 +25,7 @@ What the web app does:
 - **Gemini → Groq fallback**: if a provider fails before it starts answering (quota, outage, timeout), the next one takes over. If all fail, the most relevant excerpts are shown instead.
 - **Grounded answers** share numbered sources. Without an LLM, the app ranks source sentences by the wording of the question and preserves supporting context across wrapped PDF lines.
 - **Project lists** can be read directly from a Projects section when entries have date ranges, repository links, or technology labels. The app checks the section across chunks and cites the individual titles.
-- **Similarity cutoff**: weak vector matches cannot trigger generation. Retrieval-only mode can still quote an excerpt if it matches a specific phrase in the question.
+- **Evidence checks** combine semantic and keyword retrieval. Weak vector matches cannot trigger generation. When the question's key terms appear together in a passage, retrieval-only mode can quote that passage directly.
 - **Search scope**: tick documents to search only those.
 - **History**: each chat loads 20 questions at a time ("Load earlier questions"); single questions can be deleted.
 
@@ -118,7 +118,7 @@ The backend reads environment variables (or `backend/.env`):
 | `LLM_TIMEOUT` / `LLM_MAX_RETRIES` | `30` / `1` | Per-provider timeout (seconds) and retries before falling back. |
 | `EMBEDDING_MODEL` / `EMBEDDING_DIM` | `all-MiniLM-L6-v2` / `384` | Must match each other. Changing them requires re-uploading documents. |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` / `TOP_K` | `512` / `128` / `4` | Chunking and retrieval. |
-| `MIN_SIMILARITY` | `0.35` locally, `0.40` in the demo image | Minimum cosine similarity for generation. Retrieval-only mode can still quote an exact phrase match below this threshold. `0` disables the check. Re-evaluate if you change the embedding model. |
+| `MIN_SIMILARITY` | `0.35` locally, `0.40` in the demo image | Minimum cosine similarity for generation. Retrieval-only mode can still quote a passage containing the question's key terms below this threshold. `0` disables the check. Re-evaluate if you change the embedding model. |
 | `OCR_ENABLED` / `OCR_LANGUAGE` / `OCR_DPI` | `true` / `eng` / `300` | OCR for PDF pages without a text layer. |
 | `MAX_UPLOAD_MB` | `25` | Upload size limit. |
 | `ALLOW_REGISTRATION` | `true` | Let anyone create an account from the sign-in page. With `false`, use `python -m app.cli create-user`. |
@@ -150,6 +150,8 @@ docker compose run --rm -v ${PWD}/backend/tests:/app/tests -e DATABASE_URL=postg
 #### No-key demo smoke test
 
 The 33-question smoke set was run locally with MiniLM ONNX, PostgreSQL, and no LLM. With the excerpt changes and the demo cutoff moving from 0.35 to 0.40, answers containing all expected facts improved from **22/25 to 25/25**, and refusals on questions with no answer in the corpus improved from **6/8 to 7/8**. No answerable smoke question was refused in either run. The grader checks expected keywords on a small fixed corpus, so these figures describe the smoke test.
+
+A later hybrid retrieval run kept the smoke result at **25/25** for expected facts and **7/8** for unsupported-question refusals. In separate local checks, two résumés improved from **8/12 to 12/12**, and a synthetic clinic and service-desk set improved from **11/12 to 12/12**. These small samples include both answerable and unsupported questions.
 
 #### Historical evaluation with generation
 

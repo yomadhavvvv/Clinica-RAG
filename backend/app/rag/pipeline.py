@@ -9,11 +9,11 @@ from math import log
 from pathlib import Path
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.models import STATUS_FAILED, STATUS_READY, Chunk, Document
+from app.models import SEARCH_LANGUAGE, STATUS_FAILED, STATUS_READY, Chunk, Document
 from app.rag.embeddings import Embedder
 from app.rag.llm import LLM, AllProvidersFailed
 from app.rag.loaders import extract_pages
@@ -112,28 +112,54 @@ def retrieve(
     document_ids: list[int] | None,
     user_id: int,
 ) -> list[RetrievedChunk]:
-    """The top_k chunks closest to the question, from the user's own ready documents only."""
-    return _nearest_chunks(db, embedder.embed([question])[0], top_k, document_ids, user_id)
+    """Return ranked semantic and keyword evidence from the user's ready documents."""
+    return _ranked_chunks(db, embedder.embed([question])[0], question, top_k, document_ids, user_id)
 
 
-def _nearest_chunks(
-    db: Session, query_vector: list[float], top_k: int, document_ids: list[int] | None, user_id: int,
+def _ranked_chunks(
+    db: Session, query_vector: list[float], question: str, top_k: int, document_ids: list[int] | None, user_id: int,
 ) -> list[RetrievedChunk]:
     distance = Chunk.embedding.cosine_distance(query_vector)
     stmt = (
         select(Chunk, Document.filename, distance.label("distance"))
         .join(Document, Chunk.document_id == Document.id)
         .where(Document.user_id == user_id, Document.status == STATUS_READY)
-        .order_by(distance)
-        .limit(top_k)
     )
     if document_ids:
         stmt = stmt.where(Chunk.document_id.in_(document_ids))
     # The HNSW index finds nearest neighbours before the user/document filter is applied; iterative scans
     # (pgvector >= 0.8) keep searching until top_k rows pass the filter instead of returning too few
     db.execute(text("SET LOCAL hnsw.iterative_scan = relaxed_order"))
-    rows = sorted(db.execute(stmt), key=lambda row: row.distance)  # relaxed order: re-sort exactly
-    return [RetrievedChunk(chunk=chunk, filename=filename, similarity=1.0 - float(dist)) for chunk, filename, dist in rows]
+    pool_size = max(16, top_k * 3)
+    semantic = db.execute(stmt.order_by(distance).limit(pool_size)).all()
+    candidates = {row[0].id: row for row in semantic}
+    terms = _keywords(question)
+    if terms:
+        # Each term is tokenized data. OR allows candidates containing an important identifier
+        # even when they use different words for the rest of the question.
+        query = func.to_tsquery(SEARCH_LANGUAGE, " | ".join(sorted(terms)))
+        search_vector = func.to_tsvector(SEARCH_LANGUAGE, Chunk.content)
+        keyword = stmt.where(search_vector.bool_op("@@")(query)).order_by(
+            func.ts_rank(search_vector, query).desc(), distance, Chunk.id,
+        ).limit(pool_size)
+        candidates.update((row[0].id, row) for row in db.execute(keyword))
+
+    # Favor whole-token evidence while keeping cosine similarity on its original scale for
+    # the API and the generation cutoff. Rarity is estimated within the candidate pool.
+    matches = {row[0].id: terms & _keywords(row[0].content) for row in candidates.values()}
+    frequency = Counter(term for words in matches.values() for term in words)
+    weights = {term: 1 + log((len(candidates) + 1) / (frequency[term] + 1)) for term in sorted(terms)}
+    total = sum(weights.values()) or 1.0
+
+    def rank(row):
+        lexical_coverage = sum(weights[term] for term in sorted(matches[row[0].id])) / total
+        return (float(row.distance) - 0.20 * lexical_coverage, float(row.distance), row[0].id)
+
+    ranked = sorted(candidates.values(), key=rank)[:top_k]
+    return [
+        RetrievedChunk(chunk=chunk, filename=filename, similarity=1.0 - float(dist))
+        for chunk, filename, dist in ranked
+    ]
 
 
 _SENTENCE_BOUNDARY = re.compile(r"(?<!\b[A-Za-z]\.)(?<=[.!?])\s+(?=[A-Z0-9])")
@@ -154,21 +180,41 @@ def _keywords(text: str) -> set[str]:
     return set(_words(text)) - _COMMON_WORDS
 
 
-def exact_phrase_excerpt(retrieved: list[RetrievedChunk], question: str) -> str | None:
-    """Rescue a low-similarity excerpt only when the text supports a specific phrase."""
-    words = _words(question)
-    keywords = set(words) - _COMMON_WORDS
-    phrases = {pair for pair in zip(words, words[1:]) if set(pair) <= keywords and pair[0] != pair[1]}
-    if not phrases:
-        return None
+_DOCUMENT_WORDS = {
+    "based", "document", "file", "included", "list", "listed", "mentioned", "pdf", "project",
+    "provides", "resume", "résumé", "use", "used", "uses",
+}
 
-    for source, result in enumerate(retrieved, 1):
-        for paragraph in re.split(r"\n\s*\n", result.chunk.content):
-            terms = _words(paragraph)
-            if len(keywords.intersection(terms)) * 2 >= len(keywords) and phrases.intersection(zip(terms, terms[1:])):
-                passage = " ".join(paragraph.split())
-                return f"Relevant excerpt:\n\n[Source {source}] {passage}"
-    return None
+
+def _term(word: str) -> str:
+    # Match simple plurals while preserving common singular endings.
+    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        word = word[:-1]
+    if word == "begin":
+        return "start"
+    return word
+
+
+def _question_terms(question: str) -> set[str]:
+    # Keep what the user asks about; discard phrases that only identify the document.
+    question = re.sub(r"^\s*(?:at )?what time\b", "when", question, flags=re.IGNORECASE)
+    return {_term(word) for word in _keywords(question) - _DOCUMENT_WORDS}
+
+
+def _literal_evidence(retrieved: list[RetrievedChunk], terms: set[str]) -> list[RetrievedChunk]:
+    """Require question terms to occur together in one passage."""
+    if not terms:
+        return []
+    # For short queries, the missing word is often the requested field, such as "director"
+    # or "certification". Allow more variation for longer questions.
+    required = len(terms) if len(terms) <= 3 else (2 * len(terms) + 2) // 3
+    return [
+        chunk for chunk in retrieved
+        if any(
+            len(terms & {_term(word) for word in _keywords(paragraph)}) >= required
+            for paragraph in re.split(r"\n\s*\n", chunk.chunk.content)
+        )
+    ]
 
 
 def source_excerpts(retrieved: list[RetrievedChunk], question: str) -> str:
@@ -231,6 +277,7 @@ class Answer:
 # Labels stored in Query.llm when no model produced the answer
 NO_LLM = "retrieval_only"
 LOW_SIMILARITY = "similarity_cutoff"
+INSUFFICIENT_EVIDENCE = "insufficient_evidence"
 ALL_FAILED = "all LLMs failed"
 
 
@@ -270,15 +317,22 @@ def prepare(
             retrieved = [source for _, source in sources.values()]
             return Prepared(retrieved, final=Answer("\n".join(lines), NO_LLM, retrieved))
 
-    retrieved = _nearest_chunks(db, query_vector, top_k, document_ids, user_id)
+    retrieved = _ranked_chunks(db, query_vector, question, top_k, document_ids, user_id)
     if not retrieved:
         return Prepared([], final=Answer(NO_ANSWER, llm.name if llm else NO_LLM, []))
 
-    # Nothing in the documents is close to the question: refuse without spending an LLM call
-    if retrieved[0].similarity < min_similarity:
-        if llm is None and (quote := exact_phrase_excerpt(retrieved, question)) is not None:
-            return Prepared(retrieved, final=Answer(quote, NO_LLM, retrieved))
-        return Prepared(retrieved, final=Answer(NO_ANSWER, LOW_SIMILARITY, retrieved))
+    best_similarity = max(chunk.similarity for chunk in retrieved)
+    if min_similarity != 0:
+        terms = _question_terms(question)
+        if best_similarity < min_similarity:
+            # Direct lexical evidence can support a quote. Only semantic matches above the
+            # configured cutoff may trigger a generation call.
+            if llm is None and (support := _literal_evidence(retrieved, terms)):
+                quote = source_excerpts(support, question)
+                return Prepared(support, final=Answer(quote, NO_LLM, support))
+            return Prepared(retrieved, final=Answer(NO_ANSWER, LOW_SIMILARITY, retrieved))
+        if len(terms) <= 2 and best_similarity < min_similarity + 0.10 and not _literal_evidence(retrieved, terms):
+            return Prepared(retrieved, final=Answer(NO_ANSWER, INSUFFICIENT_EVIDENCE, retrieved))
 
     if llm is None:
         return Prepared(retrieved, final=Answer(source_excerpts(retrieved, question), NO_LLM, retrieved))

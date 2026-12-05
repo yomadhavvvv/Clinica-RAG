@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     chunk_overlap: int = 128
     top_k: int = 4
     # Minimum cosine similarity for generation. Retrieval-only mode can still quote a passage
-    # matching a specific phrase below the cutoff. Set 0 to disable the similarity check.
+    # that contains the question's key terms below the cutoff. Set 0 to disable the similarity check.
     min_similarity: float = 0.35
 
     # Generation
