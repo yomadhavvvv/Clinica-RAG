@@ -1,1 +1,4 @@
 httpx>=0.27
+
+# Used by the synthetic QA suite to generate text and scanned PDF fixtures.
+pymupdf>=1.24.3

@@ -9,6 +9,7 @@ from math import log
 from pathlib import Path
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from snowballstemmer import stemmer
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -186,32 +187,43 @@ _DOCUMENT_WORDS = {
 }
 
 
-def _term(word: str) -> str:
-    # Match simple plurals while preserving common singular endings.
-    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
-        word = word[:-1]
-    if word == "begin":
-        return "start"
-    return word
+_IDENTIFIER = re.compile(r"\b[a-z][a-z0-9]{0,15}[-‐‑–][0-9]+[a-z0-9]*\b", re.IGNORECASE)
+_DIRECTION = re.compile(r"\b(?:north(?:east|west)?|south(?:east|west)?|east|west)\b", re.IGNORECASE)
+
+
+def _anchors(text: str) -> set[str]:
+    """Preserve exact identifiers and directions when matching an answer to its subject."""
+    normalized = text.casefold().translate(str.maketrans("‐‑–", "---"))
+    return set(_IDENTIFIER.findall(normalized)) | set(_DIRECTION.findall(normalized))
+
+
+def _normalized_terms(words: set[str]) -> set[str]:
+    variants = {"begin": "start", "retention": "retain"}
+    normalized = [variants.get(word, word) for word in words]
+    return set(stemmer("english").stemWords(normalized))
 
 
 def _question_terms(question: str) -> set[str]:
-    # Keep what the user asks about; discard phrases that only identify the document.
-    question = re.sub(r"^\s*(?:at )?what time\b", "when", question, flags=re.IGNORECASE)
-    return {_term(word) for word in _keywords(question) - _DOCUMENT_WORDS}
+    # Drop common question framing while retaining qualifiers about the requested fact.
+    question = re.sub(r"^\s*(?:(?:at )?what time|how long)\b", "when", question, flags=re.IGNORECASE)
+    return _normalized_terms(_keywords(question) - _DOCUMENT_WORDS)
 
 
-def _literal_evidence(retrieved: list[RetrievedChunk], terms: set[str]) -> list[RetrievedChunk]:
+def _literal_evidence(
+    retrieved: list[RetrievedChunk], terms: set[str], *, minimum_terms: int | None = None,
+) -> list[RetrievedChunk]:
     """Require question terms to occur together in one passage."""
     if not terms:
         return []
     # For short queries, the missing word is often the requested field, such as "director"
     # or "certification". Allow more variation for longer questions.
-    required = len(terms) if len(terms) <= 3 else (2 * len(terms) + 2) // 3
+    required = minimum_terms if minimum_terms is not None else (2 * len(terms) + 2) // 3
+    if minimum_terms is None and len(terms) <= 3:
+        required = len(terms)
     return [
         chunk for chunk in retrieved
         if any(
-            len(terms & {_term(word) for word in _keywords(paragraph)}) >= required
+            len(terms & _normalized_terms(_keywords(paragraph))) >= required
             for paragraph in re.split(r"\n\s*\n", chunk.chunk.content)
         )
     ]
@@ -219,7 +231,8 @@ def _literal_evidence(retrieved: list[RetrievedChunk], terms: set[str]) -> list[
 
 def source_excerpts(retrieved: list[RetrievedChunk], question: str) -> str:
     """Quote evidence with the same source numbers as the answer's citation list."""
-    keywords = _keywords(question)
+    keywords = _question_terms(question)
+    anchors = _anchors(question)
     candidates = []
     for source, result in enumerate(retrieved, 1):
         for paragraph in re.split(r"\n\s*\n", result.chunk.content):
@@ -227,39 +240,54 @@ def source_excerpts(retrieved: list[RetrievedChunk], question: str) -> str:
             passage = " ".join(paragraph.split())
             sentences = _SENTENCE_BOUNDARY.split(passage)
             for index, excerpt in enumerate(sentences):
-                matches = keywords & _keywords(excerpt)
+                excerpt_anchors = _anchors(excerpt)
+                if anchors and not (anchors & excerpt_anchors):
+                    continue
+                matches = keywords & _normalized_terms(_keywords(excerpt))
                 if matches:
                     following = sentences[index + 1] if index + 1 < len(sentences) else ""
                     candidates.append((source, excerpt, matches, following))
 
     if not candidates:
         # Semantic retrieval can find valid paraphrases that share no literal terms.
-        passage = " ".join(retrieved[0].chunk.content.split())
-        return f"Closest source passage:\n\n[Source 1] {passage}"
+        source = next((i for i, result in enumerate(retrieved, 1) if anchors <= _anchors(result.chunk.content)), None)
+        if source is None:
+            return NO_ANSWER
+        passage = " ".join(retrieved[source - 1].chunk.content.split())
+        return f"Closest source passage:\n\n[Source {source}] {passage}"
 
     # Common topic words should carry less weight than the terms that distinguish the question.
     frequency = Counter(word for _, _, matches, _ in candidates for word in matches)
     weights = {word: 1 + log((len(candidates) + 1) / (count + 1)) for word, count in frequency.items()}
     ranked = sorted(
         (
-            (sum(weights[word] for word in sorted(matches)), source, excerpt, following)
+            (sum(weights[word] for word in sorted(matches)), source, excerpt, matches, following)
             for source, excerpt, matches, following in candidates
         ),
         key=lambda candidate: (-candidate[0], candidate[1]),
     )
     selected: list[tuple[int, str]] = []
-    for score, source, excerpt, following in ranked:
-        if score < ranked[0][0] / 2:
-            break
+    strongest_terms = ranked[0][3]
+    covered_anchors: set[str] = set()
+    covered_terms = set(strongest_terms)
+    for _, source, excerpt, matches, following in ranked:
+        new_anchor = (anchors & _anchors(excerpt)) - covered_anchors
+        # A second sentence can answer another part of the question if it shares the
+        # strongest sentence's subject terms and adds evidence the answer has not quoted.
+        adds_evidence = len(matches & strongest_terms) >= 2 and bool(matches - covered_terms)
+        if not (strongest_terms <= matches or new_anchor or adds_evidence):
+            continue
         if any(excerpt.casefold() in previous.casefold() for _, previous in selected):
             continue
-        if not selected and following:
+        if not selected and following and _anchors(following) <= _anchors(excerpt):
             # Preserve a continuation that refers back to the subject of the strongest excerpt.
             subject = _words(following)[:2]
             definite_reference = len(subject) == 2 and subject[0] == "the" and subject[1] in _keywords(excerpt)
             if subject and (subject[0] in {"it", "they", "this", "these"} or definite_reference):
                 excerpt = f"{excerpt} {following}"
         selected.append((source, excerpt))
+        covered_anchors.update(new_anchor)
+        covered_terms.update(matches)
         if len(selected) == 4:
             break
 
@@ -321,6 +349,14 @@ def prepare(
     if not retrieved:
         return Prepared([], final=Answer(NO_ANSWER, llm.name if llm else NO_LLM, []))
 
+    anchors = _anchors(question)
+    if anchors:
+        matching = [chunk for chunk in retrieved if _anchors(chunk.chunk.content) & anchors]
+        available = set().union(*(_anchors(chunk.chunk.content) for chunk in matching))
+        if not anchors <= available:
+            return Prepared(retrieved, final=Answer(NO_ANSWER, INSUFFICIENT_EVIDENCE, retrieved))
+        retrieved = matching
+
     best_similarity = max(chunk.similarity for chunk in retrieved)
     if min_similarity != 0:
         terms = _question_terms(question)
@@ -331,8 +367,12 @@ def prepare(
                 quote = source_excerpts(support, question)
                 return Prepared(support, final=Answer(quote, NO_LLM, support))
             return Prepared(retrieved, final=Answer(NO_ANSWER, LOW_SIMILARITY, retrieved))
-        if len(terms) <= 2 and best_similarity < min_similarity + 0.10 and not _literal_evidence(retrieved, terms):
-            return Prepared(retrieved, final=Answer(NO_ANSWER, INSUFFICIENT_EVIDENCE, retrieved))
+        if best_similarity < min_similarity + 0.10:
+            # A borderline semantic match still needs a connection to more than one of
+            # the question's specific terms when the question provides them.
+            minimum = min(2, len(terms))
+            if not _literal_evidence(retrieved, terms, minimum_terms=minimum):
+                return Prepared(retrieved, final=Answer(NO_ANSWER, INSUFFICIENT_EVIDENCE, retrieved))
 
     if llm is None:
         return Prepared(retrieved, final=Answer(source_excerpts(retrieved, question), NO_LLM, retrieved))

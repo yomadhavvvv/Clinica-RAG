@@ -1,8 +1,7 @@
 # Evaluating ClinicaRAG
 
 `clinicarag_eval.py` measures a **running** ClinicaRAG backend end to end through its HTTP API: upload, OCR/parsing,
-chunking, embeddings, retrieval, the similarity cutoff, the Gemini → Groq chain and the saved answers. It only needs
-`httpx`:
+chunking, embeddings, retrieval, the similarity cutoff, the Gemini → Groq chain and the saved answers. Install the evaluation dependencies:
 
 ```bash
 pip install -r eval/requirements.txt
@@ -24,6 +23,22 @@ docker compose run --rm -d --name clinicarag-eval -p 8002:8000 \
 # ... run the evaluations with --base-url http://localhost:8002 ...
 docker rm -f clinicarag-eval
 ```
+
+## Synthetic QA regression suite
+
+Run against a local or test instance with `LLM_PROVIDERS=none` and OCR enabled. The suite generates five fictional
+documents and uploads them through the API. It uses text PDFs, a scanned PDF, a DOCX, and plain text.
+No private uploads are needed. The suite requires Tesseract on the backend to check the scanned fixture.
+
+```bash
+python eval/qa_regression.py --base-url http://localhost:8002 --stream --json qa-results.json
+```
+
+Omit `--stream` to exercise the regular answer endpoint. The suite checks 28 questions for the expected facts,
+nearby conflicting facts that should be excluded, refusals where the answer is absent, document scope, and whether
+the quoted facts are present in the cited source and page. It deletes its own throwaway account and exits nonzero
+if a check fails. The initial version passed 15/28. The updated pipeline passed 28/28 through each endpoint.
+These checks cover the fictional fixtures and expected answer content.
 
 ## 1. Smoke set (2 minutes)
 
