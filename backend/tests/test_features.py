@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 
 import pytest
 
@@ -155,6 +156,52 @@ def test_similarity_cutoff_lets_relevant_questions_through(client, fake_llm, mon
     body = client.post("/api/query", json={"question": "post-exertional malaise unrefreshing sleep"}).json()
     assert body["llm"] == "fake:echo"
     assert len(fake_llm.prompts) == 1
+
+
+def test_process_answers_follow_numbered_steps_across_chunks(client, fake_llm, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "min_similarity", 0.99)
+    monkeypatch.setattr(settings, "chunk_size", 180)
+    monkeypatch.setattr(settings, "chunk_overlap", 48)
+    steps = [
+        "Log the return request with the service desk.",
+        "Match the serial number to the checkout record.",
+        "Inspect the device for damage and record its condition.",
+        "Return the device to the assigned storage cabinet.",
+        "Email the borrower a receipt.",
+    ]
+    manual = "\n".join([
+        "How equipment return works",
+        "Follow these steps:",
+        *(f"{i}. {step}" for i, step in enumerate(steps, 1)),
+        "Repair escalation",
+        "1. Call the repair vendor.",
+        "2. Flag the damaged item.",
+    ])
+    manual_id = upload(client, "manual.txt", manual).json()["id"]
+    other_id = upload(client, "other.txt", "The equipment return process was discussed at a meeting.").json()["id"]
+
+    for question in (
+        "What is the equipment return process?",
+        "What are the stages of the equipment return procedure?",
+        "How does the equipment return process work?",
+    ):
+        result = stream(client, question, document_ids=[manual_id], top_k=1)[-1][1]
+        lines = result["answer"].splitlines()[1:]
+        assert len(lines) == len(steps)
+        assert len(result["sources"]) >= 2
+        for index, (line, step) in enumerate(zip(lines, steps), 1):
+            assert line.startswith(f"{index}. {step} ")
+            citations = [int(n) for n in re.findall(r"\[Source (\d+)\]", line)]
+            assert citations
+            assert any(step in result["sources"][n - 1]["content"] for n in citations)
+        assert result["llm"] == "retrieval_only"
+
+    absent = stream(client, "What is the equipment repair process?", document_ids=[manual_id])[-1][1]
+    assert "cannot answer" in absent["answer"]
+    excluded = stream(client, "What is the equipment return process?", document_ids=[other_id])[-1][1]
+    assert all(step not in excluded["answer"] for step in steps)
+    assert fake_llm.prompts == []
 
 
 # --- history pagination and deletion

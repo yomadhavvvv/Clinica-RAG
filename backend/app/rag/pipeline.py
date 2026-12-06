@@ -19,6 +19,7 @@ from app.rag.embeddings import Embedder
 from app.rag.llm import LLM, AllProvidersFailed
 from app.rag.grounding import checked_answer
 from app.rag.loaders import extract_pages
+from app.rag.process import find_process
 from app.rag.project_list import ProjectScan, SectionSource, project_question, project_titles
 
 logger = logging.getLogger(__name__)
@@ -370,6 +371,15 @@ def prepare(
         if scan.found_section:
             answer = _project_answer(scan, count_requested=intent == "count")
             return Prepared(answer.retrieved, final=answer)
+
+    if process := find_process(db, question, query_vector, user_id, document_ids):
+        steps, passages = process
+        sources = [RetrievedChunk(chunk, filename, similarity) for chunk, filename, similarity in passages]
+        lines = ["The document lists these steps:"]
+        for number, (step, citations) in enumerate(steps, 1):
+            references = " ".join(f"[Source {citation}]" for citation in citations)
+            lines.append(f"{number}. {step} {references}")
+        return Prepared(sources, final=Answer("\n".join(lines), NO_LLM, sources))
 
     retrieved = _ranked_chunks(db, query_vector, question, top_k, document_ids, user_id)
     if not retrieved:

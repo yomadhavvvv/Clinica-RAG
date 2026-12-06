@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased
 
 from app.models import STATUS_READY, Chunk, Document
+from app.rag.chunk_text import join_chunks
 
 _PROJECT_HEADING = r"(^|\n)[ \t]*((selected|academic|personal|technical|software|featured) )?projects[ \t]*:?[ \t]*(\r?\n|$)"
 _SECTION_END = re.compile(
@@ -66,26 +67,6 @@ def project_question(question: str) -> Literal["count", "list"] | None:
     if words & _INTENT_WORDS and words <= _LIST_WORDS:
         return "list"
     return None
-
-
-def _join_chunks(chunks: list[Chunk]) -> tuple[str, list[int]]:
-    """Rebuild the document in order, dropping the splitter's repeated suffixes."""
-    text = ""
-    starts = []
-    previous = None
-    for chunk in chunks:
-        overlap = 0
-        if previous is not None and previous.page == chunk.page and previous.chunk_index + 1 == chunk.chunk_index:
-            for size in range(min(len(previous.content), len(chunk.content)), 15, -1):
-                if previous.content.endswith(chunk.content[:size]):
-                    overlap = size
-                    break
-        if text and not overlap:
-            text += "\n"
-        starts.append(len(text) - overlap)
-        text += chunk.content[overlap:]
-        previous = chunk
-    return text, starts
 
 
 def _title_spans(section: str) -> Iterator[tuple[str | None, int, int]]:
@@ -185,7 +166,7 @@ def project_titles(
     for _, group in groupby(rows, key=lambda row: row[0].document_id):
         document_rows = list(group)
         chunks = [row[0] for row in document_rows]
-        text, starts = _join_chunks(chunks)
+        text, starts = join_chunks(chunks)
         heading = re.search(_PROJECT_HEADING, text, re.IGNORECASE)
         if heading is None:
             continue
