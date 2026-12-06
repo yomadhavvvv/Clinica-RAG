@@ -10,6 +10,7 @@ import {
   type User,
 } from "./api";
 import { AuthScreen } from "./components/AuthScreen";
+import { ArchitectureDialog } from "./components/ArchitectureDialog";
 import { ChatList } from "./components/ChatList";
 import { ChatPanel, type PendingAnswer } from "./components/ChatPanel";
 import { DocumentPanel } from "./components/DocumentPanel";
@@ -328,6 +329,7 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
           <ThemePicker />
           <span className="account">
             <span className="account-name" title={user.email}>{user.name ?? user.email}</span>
+            <ArchitectureDialog />
             <button className="text-button" onClick={() => void handleSignOut()}>
               Sign out
             </button>

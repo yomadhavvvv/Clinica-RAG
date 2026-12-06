@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type AuthConfig, type User } from "../api";
 import { ThemePicker } from "./ThemePicker";
+import { ArchitectureDialog } from "./ArchitectureDialog";
 
 interface Props {
   onSignedIn: (user: User) => void;
@@ -56,7 +57,10 @@ export function AuthScreen({ onSignedIn }: Props) {
               <span className="brand-mark" aria-hidden="true" />
               <span>Clinica<span className="brand-accent">RAG</span></span>
             </div>
-            <ThemePicker />
+            <div className="auth-intro-actions">
+              <ArchitectureDialog />
+              <ThemePicker />
+            </div>
           </div>
           <div className="auth-story">
             <h1 id="auth-title">Ask questions about your files</h1>
