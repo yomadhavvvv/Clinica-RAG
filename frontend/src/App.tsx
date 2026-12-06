@@ -13,6 +13,7 @@ import { AuthScreen } from "./components/AuthScreen";
 import { ChatList } from "./components/ChatList";
 import { ChatPanel, type PendingAnswer } from "./components/ChatPanel";
 import { DocumentPanel } from "./components/DocumentPanel";
+import { ThemePicker } from "./components/ThemePicker";
 
 const POLL_MS = 2000;
 export const HISTORY_PAGE = 20;
@@ -294,6 +295,7 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
         </h1>
         <div className="system small">
           {info && <span className="model-status">LLM: {info.llm === "retrieval_only" ? "none (retrieval only)" : info.llm}</span>}
+          <ThemePicker />
           <span className="account">
             <span className="account-name" title={user.email}>{user.name ?? user.email}</span>
             <button className="text-button" onClick={() => void handleSignOut()}>
