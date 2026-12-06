@@ -18,6 +18,7 @@ interface Props {
   /** An answer is being generated (possibly in another chat): no new question until it's done */
   busy?: boolean;
   canAsk: boolean;
+  onShowDocuments?: () => void;
   onAsk: (question: string) => Promise<void>;
   onLoadOlder: () => Promise<void>;
   onDeleteQuestion: (result: QueryResult) => Promise<void>;
@@ -43,6 +44,7 @@ export function ChatPanel({
   pending,
   busy = pending !== null,
   canAsk,
+  onShowDocuments,
   onAsk,
   onLoadOlder,
   onDeleteQuestion,
@@ -53,7 +55,7 @@ export function ChatPanel({
   // Follow new answers (not older history being loaded above)
   const lastId = results.at(-1)?.id;
   useEffect(() => {
-    endRef.current?.scrollIntoView?.({ behavior: "smooth" });
+    endRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [lastId, pending?.question, pending?.answer.length]);
 
   async function submit(e: { preventDefault(): void }) {
@@ -80,10 +82,16 @@ export function ChatPanel({
         )}
         {results.length === 0 && !pending && (
           <div className="welcome">
+            <span className="welcome-mark" aria-hidden="true" />
             <h3>Ask about your documents</h3>
             <p className="muted">
-              Ask for a fact from your uploads and use the cited passages to verify it. Some layouts may yield partial results.
+              {canAsk
+                ? "Ask a question and open the sources to see the passages behind the answer."
+                : "Upload a document to start asking questions and check the answers against the original."}
             </p>
+            {!canAsk && onShowDocuments && (
+              <button type="button" className="primary mobile-upload" onClick={onShowDocuments}>Go to documents</button>
+            )}
           </div>
         )}
         {results.map((r) => (
@@ -111,7 +119,7 @@ export function ChatPanel({
         <textarea
           value={question}
           aria-label="Question"
-          placeholder={canAsk ? "e.g. What are the core diagnostic symptoms?" : "Upload a document to start asking questions"}
+          placeholder={canAsk ? "Ask a question about your documents…" : "Upload a document to start asking questions"}
           disabled={!canAsk}
           rows={2}
           maxLength={2000}

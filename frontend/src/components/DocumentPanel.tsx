@@ -52,10 +52,11 @@ export function DocumentPanel({ documents, selected, onToggle, onUpload, onDelet
           type="file"
           accept={ACCEPT}
           multiple
-          hidden
+          className="file-input"
           onChange={(e) => void handleFiles(e.target.files)}
         />
-        <strong>{uploading ? "Uploading…" : "Drop files or click to upload"}</strong>
+        <span className="upload-mark" aria-hidden="true">↑</span>
+        <strong aria-live="polite">{uploading ? "Uploading…" : "Drop files or click to upload"}</strong>
         <span className="muted">
           PDF, DOCX or TXT{maxUploadMb ? `, up to ${maxUploadMb} MB` : ""}
         </span>

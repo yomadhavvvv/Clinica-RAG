@@ -17,6 +17,11 @@ import { DocumentPanel } from "./components/DocumentPanel";
 const POLL_MS = 2000;
 export const HISTORY_PAGE = 20;
 export const CHATS_PAGE = 30;
+const WORKSPACE_PANELS = [
+  ["chat", "Chat"],
+  ["docs", "Documents"],
+  ["history", "History"],
+] as const;
 
 /** Shows the sign-in screen until there is a session, then the workspace. */
 export default function App() {
@@ -59,6 +64,7 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [documents, setDocuments] = useState<MedDocument[]>([]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [mobilePanel, setMobilePanel] = useState<(typeof WORKSPACE_PANELS)[number][0]>("chat");
 
   const [chats, setChats] = useState<Chat[]>([]);
   const [chatsTotal, setChatsTotal] = useState(0);
@@ -280,21 +286,29 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
   const activeTitle = chats.find((c) => c.id === activeChat)?.title ?? null;
 
   return (
-    <div className="app">
+    <div className="app" data-mobile-panel={mobilePanel}>
       <header className="topbar">
-        <h1>
-          Clinica<span>RAG</span>
+        <h1 className="wordmark">
+          <span className="brand-mark" aria-hidden="true" />
+          <span>Clinica<span className="brand-accent">RAG</span></span>
         </h1>
-        <div className="system muted small">
-          {info && <span>LLM: {info.llm === "retrieval_only" ? "none (retrieval only)" : info.llm}</span>}
+        <div className="system small">
+          {info && <span className="model-status">LLM: {info.llm === "retrieval_only" ? "none (retrieval only)" : info.llm}</span>}
           <span className="account">
-            <span title={user.email}>{user.name ?? user.email}</span>
+            <span className="account-name" title={user.email}>{user.name ?? user.email}</span>
             <button className="text-button" onClick={() => void handleSignOut()}>
               Sign out
             </button>
           </span>
         </div>
       </header>
+      <nav className="mobile-nav" aria-label="Workspace views">
+        {WORKSPACE_PANELS.map(([panel, label]) => (
+          <button key={panel} aria-pressed={panel === mobilePanel} onClick={() => setMobilePanel(panel)}>
+            {label}
+          </button>
+        ))}
+      </nav>
 
       {error && (
         <div className="banner" role="alert">
@@ -311,8 +325,14 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
           total={chatsTotal}
           activeId={activeChat}
           loadingMore={loadingChats}
-          onSelect={(id) => void openChat(id)}
-          onNew={() => void openChat(null)}
+          onSelect={(id) => {
+            setMobilePanel("chat");
+            void openChat(id);
+          }}
+          onNew={() => {
+            setMobilePanel("chat");
+            void openChat(null);
+          }}
           onLoadMore={handleLoadMoreChats}
           onRename={handleRenameChat}
           onDelete={handleDeleteChat}
@@ -325,6 +345,7 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
           pending={pending && pendingChat === activeChat ? pending : null}
           busy={pending !== null}
           canAsk={hasReadyDocument}
+          onShowDocuments={() => setMobilePanel("docs")}
           onAsk={handleAsk}
           onLoadOlder={handleLoadOlder}
           onDeleteQuestion={handleDeleteQuestion}

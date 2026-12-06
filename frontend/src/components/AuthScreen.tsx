@@ -47,86 +47,104 @@ export function AuthScreen({ onSignedIn }: Props) {
   }
 
   return (
-    <div className="auth-page">
-      <form className="panel auth-card" onSubmit={submit}>
-        <h1>
-          Clinica<span>RAG</span>
-        </h1>
-        <p className="muted">
-          {registering
-            ? "Create an account. Your documents and chats are private to you."
-            : "Sign in to your documents and chats."}
-        </p>
+    <main className="auth-page">
+      <div className="auth-shell">
+        <section className="auth-intro" aria-labelledby="auth-title">
+          <div className="wordmark">
+            <span className="brand-mark" aria-hidden="true" />
+            <span>Clinica<span className="brand-accent">RAG</span></span>
+          </div>
+          <div className="auth-story">
+            <h1 id="auth-title">From documents<br />{" "}to <em>answers.</em></h1>
+            <p>Ask questions about your files and trace each answer back to the passages it draws on.</p>
+          </div>
+          <div className="evidence-art" aria-hidden="true">
+            <div className="paper paper-back" />
+            <div className="paper paper-front"><i /><i /><i /><i /><i /></div>
+            <div className="evidence-chip">Page citation</div>
+          </div>
+        </section>
+        <form className="auth-card" onSubmit={submit}>
+          <header className="auth-heading">
+            <h2>{registering ? "Create your account" : "Welcome back"}</h2>
+            <p className="muted">
+              {registering
+                ? "Create an account. Your documents and chats are private to you."
+                : "Sign in to your documents and chats."}
+            </p>
+          </header>
 
-        {config?.public_demo && (
-          <p className="small">
-            Portfolio demo. Use a unique demo password and synthetic documents only.
-            {" "}<a href="/demo-sample.txt" download>Download the sample document</a>.
-          </p>
-        )}
+          {config?.public_demo && (
+            <div className="demo-note small">
+              <strong>Portfolio demo</strong>
+              <p>Use a unique demo password and synthetic documents only.</p>
+              <a href="/demo-sample.txt" download>Download the sample document <span aria-hidden="true">↓</span></a>
+            </div>
+          )}
 
-        {registering && (
+          {registering && (
+            <label>
+              Name <span className="muted small">(optional)</span>
+              <input value={name} maxLength={100} autoComplete="name" onChange={(e) => setName(e.target.value)} />
+            </label>
+          )}
           <label>
-            Name <span className="muted small">(optional)</span>
-            <input value={name} maxLength={100} autoComplete="name" onChange={(e) => setName(e.target.value)} />
+            Email
+            <input
+              type="email"
+              required
+              value={email}
+              autoComplete="email"
+              onChange={(e) => setEmail(e.target.value)}
+            />
           </label>
-        )}
-        <label>
-          Email
-          <input
-            type="email"
-            required
-            value={email}
-            autoComplete="email"
-            onChange={(e) => setEmail(e.target.value)}
-          />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            required
-            minLength={registering ? minLength : undefined}
-            value={password}
-            autoComplete={registering ? "new-password" : "current-password"}
-            aria-describedby={registering ? "password-hint" : undefined}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        {registering && (
-          <span id="password-hint" className="muted small password-hint">
-            At least {minLength} characters.
-          </span>
-        )}
+          <label>
+            Password
+            <input
+              type="password"
+              required
+              minLength={registering ? minLength : undefined}
+              value={password}
+              autoComplete={registering ? "new-password" : "current-password"}
+              aria-describedby={registering ? "password-hint" : undefined}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          {registering && (
+            <span id="password-hint" className="muted small password-hint">
+              At least {minLength} characters.
+            </span>
+          )}
 
-        {error && (
-          <p className="error small" role="alert">
-            {error}
-          </p>
-        )}
+          {error && (
+            <p className="error small" role="alert">
+              {error}
+            </p>
+          )}
 
-        <button type="submit" className="primary" disabled={busy}>
-          {busy ? "Please wait…" : registering ? "Create account" : "Sign in"}
-        </button>
+          <button type="submit" className="primary" disabled={busy}>
+            {busy ? "Please wait…" : registering ? "Create account" : "Sign in"}
+          </button>
 
-        {registering ? (
-          <p className="small">
-            Already have an account?{" "}
-            <button type="button" className="text-button" onClick={() => switchMode("login")}>
-              Sign in
-            </button>
-          </p>
-        ) : config?.allow_registration ? (
-          <p className="small">
-            New here?{" "}
-            <button type="button" className="text-button" onClick={() => switchMode("register")}>
-              Create an account
-            </button>
-          </p>
-        ) : (
-          config && <p className="muted small">Ask your administrator for an account.</p>
-        )}
-      </form>
-    </div>
+          {registering ? (
+            <p className="small">
+              Already have an account?{" "}
+              <button type="button" className="text-button" onClick={() => switchMode("login")}>
+                Sign in
+              </button>
+            </p>
+          ) : config?.allow_registration ? (
+            <p className="small">
+              New here?{" "}
+              <button type="button" className="text-button" onClick={() => switchMode("register")}>
+                Create an account
+              </button>
+            </p>
+          ) : (
+            config && <p className="muted small">Ask your administrator for an account.</p>
+          )}
+        </form>
+      </div>
+    </main>
   );
 }
