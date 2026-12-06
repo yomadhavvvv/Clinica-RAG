@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type AuthConfig, type User } from "../api";
 import { ThemePicker } from "./ThemePicker";
 import { ArchitectureDialog } from "./ArchitectureDialog";
+import { DEMO_SAMPLE_FILENAME, DEMO_SAMPLE_URL } from "../demoSample";
 
 interface Props {
   onSignedIn: (user: User) => void;
@@ -68,9 +69,9 @@ export function AuthScreen({ onSignedIn }: Props) {
           </div>
           {config?.public_demo && (
             <figure className="auth-evidence">
-              <figcaption>Sample citation <span>demo-sample.txt</span></figcaption>
+              <figcaption>Sample citation <span>{DEMO_SAMPLE_FILENAME}</span></figcaption>
               <blockquote>
-                The folder is kept in <mark>Cabinet 4</mark>, and the handover starts at 08:30.
+                Age: 46 years. Sex: Female. Recorded weight: <mark>68 kg</mark>.
               </blockquote>
             </figure>
           )}
@@ -89,7 +90,7 @@ export function AuthScreen({ onSignedIn }: Props) {
             <div className="demo-note small">
               <strong>Portfolio demo</strong>
               <p>Use a unique demo password and synthetic documents only.</p>
-              <a href="/demo-sample.txt" download>Download the sample document <span aria-hidden="true">↓</span></a>
+              <a href={DEMO_SAMPLE_URL} download={DEMO_SAMPLE_FILENAME}>Download the test PDF <span aria-hidden="true">↓</span></a>
             </div>
           )}
 

@@ -11,6 +11,7 @@ import {
 } from "./api";
 import { AuthScreen } from "./components/AuthScreen";
 import { ArchitectureDialog } from "./components/ArchitectureDialog";
+import { DEMO_QUESTIONS, DEMO_SAMPLE_FILENAME, DEMO_SAMPLE_URL } from "./demoSample";
 import { ChatList } from "./components/ChatList";
 import { ChatPanel, type PendingAnswer } from "./components/ChatPanel";
 import { DocumentPanel } from "./components/DocumentPanel";
@@ -177,9 +178,9 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
     setAddingSample(true);
     setError(null);
     try {
-      const response = await fetch("/demo-sample.txt");
+      const response = await fetch(DEMO_SAMPLE_URL);
       if (!response.ok) throw new Error("The sample document is unavailable. Try again or upload a file.");
-      const file = new File([await response.blob()], "demo-sample.txt", { type: "text/plain" });
+      const file = new File([await response.blob()], DEMO_SAMPLE_FILENAME, { type: "application/pdf" });
       const sample = await api.uploadDocument(file);
       setSampleId(sample.id);
       setDocuments((docs) => [sample, ...docs.filter((doc) => doc.id !== sample.id)]);
@@ -312,9 +313,9 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
 
   const readyCount = documents.filter((d) => d.status === "ready").length;
   const hasReadyDocument = readyCount > 0;
-  const hasOnlySample = sampleId !== null && documents.every(
-    (doc) => doc.status !== "ready" || doc.id === sampleId,
-  );
+  const hasSampleScope = sampleId !== null &&
+    documents.some((doc) => doc.id === sampleId && doc.status === "ready") &&
+    (selected.size ? selected.size === 1 && selected.has(sampleId) : readyCount === 1);
   const activeTitle = chats.find((c) => c.id === activeChat)?.title ?? null;
 
   return (
@@ -383,7 +384,7 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
           onAddSample={documentsLoaded && !hasReadyDocument && !processing ? handleAddSample : undefined}
           sampleLoading={addingSample}
           documentProcessing={processing}
-          sampleQuestion={hasOnlySample ? "Which cabinet holds the blue folder for the morning handover?" : undefined}
+          sampleQuestions={hasSampleScope ? DEMO_QUESTIONS : undefined}
           onShowDocuments={() => setMobilePanel("docs")}
           onUploadDocuments={() => filePickerRef.current?.click()}
           onAsk={handleAsk}

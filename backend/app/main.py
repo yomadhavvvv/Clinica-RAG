@@ -72,3 +72,7 @@ if (frontend_dist := get_settings().frontend_dist) is not None:
     @app.get("/demo-sample.txt", include_in_schema=False)
     def demo_sample():
         return FileResponse(frontend_dist / "demo-sample.txt", media_type="text/plain")
+
+    @app.get("/demo-sample.pdf", include_in_schema=False)
+    def demo_sample_pdf():
+        return FileResponse(frontend_dist / "demo-sample.pdf", media_type="application/pdf")

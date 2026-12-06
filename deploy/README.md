@@ -44,7 +44,7 @@ The first build downloads and checks the MiniLM files. At runtime the server emb
 ## 4. Verify the public URL
 
 1. From a private browser window signed out of the hosting dashboards, open the URL. Create a disposable account using a unique demo password.
-2. Select **Try a sample document** in the empty chat. When the suggested question appears, select it and then choose **Ask**. The answer should include **Cabinet 4**. Select **[Source 1]** in the answer and confirm the passage in `demo-sample.txt`.
+2. Select **Try the test PDF** in an empty chat. Once the PDF is indexed, the question box rotates through ten evaluation prompts. Select **Ask** to submit the one currently shown or type your own. For a known answer, ask for the recorded age and weight and open the citation to check the 46 years and 68 kg values.
 3. Ask **Who won the FIFA World Cup in 2018?** The sample gives no support for that answer. Confirm that the app declines. Refresh and verify the chat persists. Sign out and confirm an unsigned request cannot read the workspace. Sign back in and delete the sample. Use a second test account to verify that the first account's data is absent.
 4. If generation is enabled, check the answer label for the provider that produced it. **From document evidence** means the app answered directly from a passage. **Answer model unavailable** means generation failed and the app fell back to document excerpts.
 

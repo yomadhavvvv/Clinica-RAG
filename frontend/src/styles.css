@@ -369,6 +369,23 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .ask { display: flex; align-items: flex-end; gap: 8px; margin: 0 12px 12px; padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--subtle); }
 .ask textarea { flex: 1; min-width: 0; resize: none; padding: 8px; border: 0; border-radius: 5px; background: transparent; color: var(--text); }
 .ask textarea::placeholder { color: var(--muted); }
+.ask-input { position: relative; flex: 1; min-width: 0; display: flex; }
+.ask textarea.has-suggestion::placeholder { color: transparent; }
+@media (max-width: 480px) { .ask textarea.has-suggestion { min-height: 7.4rem; } }
+.ask-suggestion {
+  position: absolute;
+  inset: 8px;
+  overflow: hidden;
+  color: var(--muted);
+  pointer-events: none;
+  animation: suggestion-display 9s both;
+}
+@keyframes suggestion-display {
+  0% { opacity: 0; }
+  6%, 83% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .ask-suggestion { animation: none; } }
 .ask button { display: flex; align-items: center; gap: 8px; padding: 8px 13px; border-radius: 8px; }
 .send-mark { position: relative; width: 11px; height: 11px; }
 .send-mark::before, .send-mark::after { content: ""; position: absolute; }

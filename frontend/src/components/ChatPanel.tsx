@@ -22,7 +22,7 @@ interface Props {
   onAddSample?: () => Promise<void>;
   sampleLoading?: boolean;
   documentProcessing?: boolean;
-  sampleQuestion?: string;
+  sampleQuestions?: readonly string[];
   onShowDocuments?: () => void;
   onUploadDocuments?: () => void;
   onAsk: (question: string) => Promise<boolean | void>;
@@ -55,7 +55,7 @@ export function ChatPanel({
   onAddSample,
   sampleLoading,
   documentProcessing,
-  sampleQuestion,
+  sampleQuestions,
   onShowDocuments,
   onUploadDocuments,
   onAsk,
@@ -63,8 +63,22 @@ export function ChatPanel({
   onDeleteQuestion,
 }: Props) {
   const [question, setQuestion] = useState("");
+  const [suggestionIndex, setSuggestionIndex] = useState(0);
   const endRef = useRef<HTMLDivElement>(null);
-  const questionRef = useRef<HTMLTextAreaElement>(null);
+  const showSuggestion = canAsk && !busy && !question && Boolean(sampleQuestions?.length);
+  const suggestion = showSuggestion ? sampleQuestions?.[suggestionIndex] : undefined;
+
+  useEffect(() => {
+    if (!showSuggestion || !sampleQuestions?.length) return;
+    const count = sampleQuestions.length;
+    setSuggestionIndex(Math.floor(Math.random() * count));
+    if (count < 2) return;
+    const timer = window.setInterval(() => {
+      const offset = 1 + Math.floor(Math.random() * (count - 1));
+      setSuggestionIndex((index) => (index + offset) % count);
+    }, 9000);
+    return () => window.clearInterval(timer);
+  }, [showSuggestion, sampleQuestions]);
 
   // Follow new answers (not older history being loaded above)
   const lastId = results.at(-1)?.id;
@@ -74,7 +88,7 @@ export function ChatPanel({
 
   async function submit(e: { preventDefault(): void }) {
     e.preventDefault();
-    const q = question.trim();
+    const q = question.trim() || suggestion;
     if (!q || busy || !canAsk) return;
     setQuestion("");
     if (await onAsk(q) === false) setQuestion((draft) => draft || q);
@@ -107,7 +121,7 @@ export function ChatPanel({
               {documentProcessing && !canAsk && <span className="muted small" role="status">Preparing your document…</span>}
               {onAddSample && (
                 <button type="button" className="primary" disabled={sampleLoading} onClick={() => void onAddSample()}>
-                  {sampleLoading ? "Adding sample…" : "Try a sample document"}
+                  {sampleLoading ? "Adding test PDF…" : "Try the test PDF"}
                 </button>
               )}
               {!canAsk && onShowDocuments && (
@@ -115,14 +129,6 @@ export function ChatPanel({
               )}
               {!canAsk && onUploadDocuments && (
                 <button type="button" className="text-button desktop-upload" onClick={onUploadDocuments}>Upload a file <span aria-hidden="true">↑</span></button>
-              )}
-              {canAsk && sampleQuestion && (
-                <button type="button" className="example-question" onClick={() => {
-                  setQuestion(sampleQuestion);
-                  questionRef.current?.focus();
-                }}>
-                  {sampleQuestion}
-                </button>
               )}
             </div>
           </div>
@@ -149,20 +155,23 @@ export function ChatPanel({
       </div>
 
       <form className="ask" onSubmit={submit}>
-        <textarea
-          ref={questionRef}
-          value={question}
-          aria-label="Question"
-          placeholder={canAsk ? "Ask a question about your documents…" : "Upload a document to start asking questions"}
-          disabled={!canAsk}
-          rows={2}
-          maxLength={2000}
-          onChange={(e) => setQuestion(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) void submit(e);
-          }}
-        />
-        <button type="submit" disabled={!canAsk || !question.trim() || busy}>
+        <div className="ask-input">
+          <textarea
+            value={question}
+            className={suggestion ? "has-suggestion" : undefined}
+            aria-label="Question"
+            placeholder={suggestion ?? (canAsk ? "Ask a question about your documents…" : "Upload a document to start asking questions")}
+            disabled={!canAsk}
+            rows={2}
+            maxLength={2000}
+            onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) void submit(e);
+            }}
+          />
+          {suggestion && <span key={suggestion} className="ask-suggestion" aria-hidden="true">{suggestion}</span>}
+        </div>
+        <button type="submit" disabled={!canAsk || (!question.trim() && !suggestion) || busy}>
           Ask <span className="send-mark" aria-hidden="true" />
         </button>
       </form>
