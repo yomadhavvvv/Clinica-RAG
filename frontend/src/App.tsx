@@ -64,6 +64,9 @@ export default function App() {
 function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [documents, setDocuments] = useState<MedDocument[]>([]);
+  const [documentsLoaded, setDocumentsLoaded] = useState(false);
+  const [addingSample, setAddingSample] = useState(false);
+  const [sampleId, setSampleId] = useState<number | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [mobilePanel, setMobilePanel] = useState<(typeof WORKSPACE_PANELS)[number][0]>("chat");
 
@@ -95,6 +98,7 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
   const refreshDocuments = useCallback(async () => {
     const docs = await api.listDocuments();
     setDocuments(docs);
+    setDocumentsLoaded(true);
     // Drop selections for documents that were deleted or are not ready
     const ready = new Set(docs.filter((d) => d.status === "ready").map((d) => d.id));
     setSelected((prev) => {
@@ -166,6 +170,25 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
     await refreshDocuments().catch(report);
   }
 
+  async function handleAddSample() {
+    if (addingSample) return;
+    setAddingSample(true);
+    setError(null);
+    try {
+      const response = await fetch("/demo-sample.txt");
+      if (!response.ok) throw new Error("The sample document is unavailable. Try again or upload a file.");
+      const file = new File([await response.blob()], "demo-sample.txt", { type: "text/plain" });
+      const sample = await api.uploadDocument(file);
+      setSampleId(sample.id);
+      setDocuments((docs) => [sample, ...docs.filter((doc) => doc.id !== sample.id)]);
+      void refreshDocuments().catch(report);
+    } catch (error) {
+      report(error);
+    } finally {
+      setAddingSample(false);
+    }
+  }
+
   async function handleDeleteDocument(doc: MedDocument) {
     if (!window.confirm(`Delete "${doc.filename}" and its index?`)) return;
     try {
@@ -206,9 +229,11 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
         setResults((prev) => [...prev, result]);
         setHistoryTotal((t) => t + 1);
       }
-      if (result.chat_id !== null) await bumpChat(result.chat_id);
+      if (result.chat_id !== null) await bumpChat(result.chat_id).catch(report);
+      return true;
     } catch (e) {
       report(e);
+      return false;
     } finally {
       setPending(null);
     }
@@ -284,6 +309,9 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
   }
 
   const hasReadyDocument = documents.some((d) => d.status === "ready");
+  const hasOnlySample = sampleId !== null && documents.every(
+    (doc) => doc.status !== "ready" || doc.id === sampleId,
+  );
   const activeTitle = chats.find((c) => c.id === activeChat)?.title ?? null;
 
   return (
@@ -347,6 +375,10 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
           pending={pending && pendingChat === activeChat ? pending : null}
           busy={pending !== null}
           canAsk={hasReadyDocument}
+          onAddSample={documentsLoaded && !hasReadyDocument && !processing ? handleAddSample : undefined}
+          sampleLoading={addingSample}
+          documentProcessing={processing}
+          sampleQuestion={hasOnlySample ? "Which cabinet holds the blue folder for the morning handover?" : undefined}
           onShowDocuments={() => setMobilePanel("docs")}
           onAsk={handleAsk}
           onLoadOlder={handleLoadOlder}

@@ -43,10 +43,10 @@ The first build downloads and checks the MiniLM files. At runtime the server emb
 
 ## 4. Verify the public URL
 
-1. From a private browser window signed out of the hosting dashboards, open the URL. Check that sign-up is offered and download `demo-sample.txt`.
-2. Create a disposable account using a unique demo password. Upload the sample and wait for **ready**. Ask **Which cabinet holds the blue folder for the morning handover?** The answer should include **Cabinet 4** and cite `demo-sample.txt`. Expand the source and confirm the passage.
+1. From a private browser window signed out of the hosting dashboards, open the URL. Create a disposable account using a unique demo password.
+2. Select **Try a sample document** in the empty chat. When the suggested question appears, select it and then choose **Ask**. The answer should include **Cabinet 4**. Select **[Source 1]** in the answer and confirm the passage in `demo-sample.txt`.
 3. Ask **Who won the FIFA World Cup in 2018?** The sample gives no support for that answer. Confirm that the app declines. Refresh and verify the chat persists. Sign out and confirm an unsigned request cannot read the workspace. Sign back in and delete the sample. Use a second test account to verify that the first account's data is absent.
-4. If generation is enabled, check the answer label identifies the configured model. A cited excerpt labeled **retrieval only** or **all LLMs failed** does not verify generation.
+4. If generation is enabled, check the answer label for the provider that produced it. **From document evidence** means the app answered directly from a passage. **Answer model unavailable** means generation failed and the app fell back to document excerpts.
 
 The public image limits files to 2 MB each and five documents per account. PDFs can be up to 10 pages with up to three scanned pages. The image includes English OCR at reduced resolution with a per-page time limit. There is a 50,000-character extracted-text limit and a shared write/request budget for the small host. Demo sessions expire after 24 hours. The full local Compose stack supports larger documents and higher-resolution OCR.
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { QueryResult, Source } from "../api";
 
 /** An answer that is still streaming in. */
@@ -18,18 +18,23 @@ interface Props {
   /** An answer is being generated (possibly in another chat): no new question until it's done */
   busy?: boolean;
   canAsk: boolean;
+  onAddSample?: () => Promise<void>;
+  sampleLoading?: boolean;
+  documentProcessing?: boolean;
+  sampleQuestion?: string;
   onShowDocuments?: () => void;
-  onAsk: (question: string) => Promise<void>;
+  onAsk: (question: string) => Promise<boolean | void>;
   onLoadOlder: () => Promise<void>;
   onDeleteQuestion: (result: QueryResult) => Promise<void>;
 }
 
 const LLM_LABELS: Record<string, string> = {
-  retrieval_only: "retrieval only (no LLM)",
-  similarity_cutoff: "below the similarity cutoff (LLM not called)",
-  insufficient_evidence: "insufficient evidence (LLM not called)",
-  unverified_generation: "generated answer withheld (check sources)",
-  partial_project_list: "partial project list (check sources)",
+  retrieval_only: "From document evidence",
+  similarity_cutoff: "No close passage found",
+  insufficient_evidence: "Insufficient evidence",
+  unverified_generation: "Answer could not be verified",
+  partial_project_list: "Partial project list",
+  "all LLMs failed": "Answer model unavailable",
 };
 
 export function llmLabel(llm: string): string {
@@ -44,6 +49,10 @@ export function ChatPanel({
   pending,
   busy = pending !== null,
   canAsk,
+  onAddSample,
+  sampleLoading,
+  documentProcessing,
+  sampleQuestion,
   onShowDocuments,
   onAsk,
   onLoadOlder,
@@ -51,6 +60,7 @@ export function ChatPanel({
 }: Props) {
   const [question, setQuestion] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
+  const questionRef = useRef<HTMLTextAreaElement>(null);
 
   // Follow new answers (not older history being loaded above)
   const lastId = results.at(-1)?.id;
@@ -61,9 +71,9 @@ export function ChatPanel({
   async function submit(e: { preventDefault(): void }) {
     e.preventDefault();
     const q = question.trim();
-    if (!q || busy) return;
+    if (!q || busy || !canAsk) return;
     setQuestion("");
-    await onAsk(q);
+    if (await onAsk(q) === false) setQuestion((draft) => draft || q);
   }
 
   return (
@@ -89,9 +99,25 @@ export function ChatPanel({
                 ? "Ask a question and open the sources to see the passages behind the answer."
                 : "Upload a document to start asking questions and check the answers against the original."}
             </p>
-            {!canAsk && onShowDocuments && (
-              <button type="button" className="primary mobile-upload" onClick={onShowDocuments}>Go to documents</button>
-            )}
+            <div className="welcome-actions">
+              {documentProcessing && !canAsk && <span className="muted small" role="status">Preparing your document…</span>}
+              {onAddSample && (
+                <button type="button" className="primary" disabled={sampleLoading} onClick={() => void onAddSample()}>
+                  {sampleLoading ? "Adding sample…" : "Try a sample document"}
+                </button>
+              )}
+              {!canAsk && onShowDocuments && (
+                <button type="button" className="text-button mobile-upload" onClick={onShowDocuments}>Go to documents</button>
+              )}
+              {canAsk && sampleQuestion && (
+                <button type="button" className="example-question" onClick={() => {
+                  setQuestion(sampleQuestion);
+                  questionRef.current?.focus();
+                }}>
+                  {sampleQuestion}
+                </button>
+              )}
+            </div>
           </div>
         )}
         {results.map((r) => (
@@ -117,6 +143,7 @@ export function ChatPanel({
 
       <form className="ask" onSubmit={submit}>
         <textarea
+          ref={questionRef}
           value={question}
           aria-label="Question"
           placeholder={canAsk ? "Ask a question about your documents…" : "Upload a document to start asking questions"}
@@ -125,7 +152,7 @@ export function ChatPanel({
           maxLength={2000}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) void submit(e);
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) void submit(e);
           }}
         />
         <button type="submit" disabled={!canAsk || !question.trim() || busy}>
@@ -136,19 +163,19 @@ export function ChatPanel({
   );
 }
 
-function Sources({ sources }: { sources: Source[] }) {
+function Sources({ sources, id }: { sources: Source[]; id?: string }) {
   return (
-    <details className="sources">
+    <details id={id} className="sources">
       <summary>
         {sources.length} source{sources.length > 1 ? "s" : ""}
       </summary>
       <ol>
         {sources.map((s) => (
-          <li key={s.source_id}>
+          <li key={s.source_id} id={id ? `${id}-${s.source_id}` : undefined} tabIndex={id ? -1 : undefined}>
             <div className="source-meta">
               <strong>{s.filename}</strong>
               {s.page !== null && <span> · page {s.page}</span>}
-              <span className="muted">
+              <span className="muted" title={s.section_match ? undefined : "Similarity measures the passage’s match to the question. The passage itself is the evidence."}>
                 {s.section_match ? " · Projects section" : ` · similarity ${s.similarity.toFixed(3)}`}
               </span>
             </div>
@@ -161,6 +188,24 @@ function Sources({ sources }: { sources: Source[] }) {
 }
 
 function Exchange({ result, onDelete }: { result: QueryResult; onDelete: () => void }) {
+  const sourcesId = useId();
+  const available = new Set(result.sources.map((source) => source.source_id));
+  const answer = result.answer.split(/(\[Source \d+\])/g).map((text, index) => {
+    const number = Number(/^\[Source (\d+)\]$/.exec(text)?.[1]);
+    if (!available.has(number)) return text;
+    const target = `${sourcesId}-${number}`;
+    return (
+      <button key={index} type="button" className="citation" aria-label={`View source ${number}`} aria-controls={target}
+        onClick={() => {
+          const details = document.getElementById(sourcesId) as HTMLDetailsElement | null;
+          if (details) details.open = true;
+          document.getElementById(target)?.focus();
+        }}>
+        {text}
+      </button>
+    );
+  });
+
   return (
     <div className="exchange">
       <div className="question-row">
@@ -175,9 +220,9 @@ function Exchange({ result, onDelete }: { result: QueryResult; onDelete: () => v
         <div className="question">{result.question}</div>
       </div>
       <div className="answer">
-        <p className="answer-text">{result.answer}</p>
+        <p className="answer-text">{answer}</p>
         <span className="tag">{llmLabel(result.llm)}</span>
-        {result.sources.length > 0 && <Sources sources={result.sources} />}
+        {result.sources.length > 0 && <Sources id={sourcesId} sources={result.sources} />}
       </div>
     </div>
   );
