@@ -92,7 +92,6 @@ export function ChatPanel({
         )}
         {results.length === 0 && !pending && (
           <div className="welcome">
-            <span className="welcome-mark" aria-hidden="true" />
             <h3>Ask about your documents</h3>
             <p className="muted">
               {canAsk

@@ -59,13 +59,8 @@ export function AuthScreen({ onSignedIn }: Props) {
             <ThemePicker />
           </div>
           <div className="auth-story">
-            <h1 id="auth-title">From documents<br />{" "}to <em>answers.</em></h1>
-            <p>Ask questions about your files and trace each answer back to the passages it draws on.</p>
-          </div>
-          <div className="evidence-art" aria-hidden="true">
-            <div className="paper paper-back" />
-            <div className="paper paper-front"><i /><i /><i /><i /><i /></div>
-            <div className="evidence-chip">Page citation</div>
+            <h1 id="auth-title">Ask questions about your files</h1>
+            <p>Upload a PDF, Word document, or text file. Open the citations to see where each answer comes from.</p>
           </div>
         </section>
         <form className="auth-card" onSubmit={submit}>

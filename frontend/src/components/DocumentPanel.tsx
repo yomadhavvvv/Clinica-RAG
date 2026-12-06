@@ -36,6 +36,7 @@ export function DocumentPanel({ documents, selected, onToggle, onUpload, onDelet
 
       <label
         className={`dropzone${dragging ? " dragging" : ""}`}
+        aria-busy={uploading}
         onDragOver={(e) => {
           e.preventDefault();
           setDragging(true);
@@ -53,15 +54,18 @@ export function DocumentPanel({ documents, selected, onToggle, onUpload, onDelet
           accept={ACCEPT}
           multiple
           className="file-input"
+          aria-label="Upload documents"
           onChange={(e) => void handleFiles(e.target.files)}
         />
-        <span className="upload-mark" aria-hidden="true">↑</span>
-        <strong aria-live="polite">{uploading ? "Uploading…" : "Drop files or click to upload"}</strong>
-        <span className="muted">
-          PDF, DOCX or TXT{maxUploadMb ? `, up to ${maxUploadMb} MB` : ""}
+        <span className="upload-control">
+          <span className="upload-mark" aria-hidden="true">↑</span>
+          <span className="upload-copy">
+            <strong aria-live="polite">{uploading ? "Uploading…" : dragging ? "Drop files here" : "Upload documents"}</strong>
+            <span className="muted">Browse or drop PDF, DOCX, or TXT files{maxUploadMb ? ` up to ${maxUploadMb} MB` : ""}.</span>
+          </span>
         </span>
-        {ocr && <span className="muted small">Scanned PDFs are read with OCR</span>}
       </label>
+      {ocr && <p className="upload-note muted small">Scanned PDFs are read with OCR</p>}
 
       {documents.length === 0 ? (
         <p className="muted empty">No documents yet.</p>
