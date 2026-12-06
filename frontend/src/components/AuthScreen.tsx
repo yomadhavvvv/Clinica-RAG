@@ -62,6 +62,14 @@ export function AuthScreen({ onSignedIn }: Props) {
             <h1 id="auth-title">Ask questions about your files</h1>
             <p>Upload a PDF, Word document, or text file. Open the citations to see where each answer comes from.</p>
           </div>
+          {config?.public_demo && (
+            <figure className="auth-evidence">
+              <figcaption>Sample citation <span>demo-sample.txt</span></figcaption>
+              <blockquote>
+                The folder is kept in <mark>Cabinet 4</mark>, and the handover starts at 08:30.
+              </blockquote>
+            </figure>
+          )}
         </section>
         <form className="auth-card" onSubmit={submit}>
           <header className="auth-heading">

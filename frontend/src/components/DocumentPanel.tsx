@@ -1,9 +1,10 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import type { MedDocument } from "../api";
 
 const ACCEPT = ".pdf,.docx,.txt";
 
 interface Props {
+  filePickerRef?: RefObject<HTMLInputElement | null>;
   documents: MedDocument[];
   selected: Set<number>;
   onToggle: (id: number) => void;
@@ -14,8 +15,9 @@ interface Props {
   ocr?: boolean;
 }
 
-export function DocumentPanel({ documents, selected, onToggle, onUpload, onDelete, maxUploadMb, ocr }: Props) {
-  const inputRef = useRef<HTMLInputElement>(null);
+export function DocumentPanel({ filePickerRef, documents, selected, onToggle, onUpload, onDelete, maxUploadMb, ocr }: Props) {
+  const fallbackRef = useRef<HTMLInputElement>(null);
+  const inputRef = filePickerRef ?? fallbackRef;
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
 

@@ -18,11 +18,13 @@ interface Props {
   /** An answer is being generated (possibly in another chat): no new question until it's done */
   busy?: boolean;
   canAsk: boolean;
+  scope?: string;
   onAddSample?: () => Promise<void>;
   sampleLoading?: boolean;
   documentProcessing?: boolean;
   sampleQuestion?: string;
   onShowDocuments?: () => void;
+  onUploadDocuments?: () => void;
   onAsk: (question: string) => Promise<boolean | void>;
   onLoadOlder: () => Promise<void>;
   onDeleteQuestion: (result: QueryResult) => Promise<void>;
@@ -49,11 +51,13 @@ export function ChatPanel({
   pending,
   busy = pending !== null,
   canAsk,
+  scope,
   onAddSample,
   sampleLoading,
   documentProcessing,
   sampleQuestion,
   onShowDocuments,
+  onUploadDocuments,
   onAsk,
   onLoadOlder,
   onDeleteQuestion,
@@ -82,6 +86,7 @@ export function ChatPanel({
         <h2 className="chat-heading" title={title ?? undefined}>
           {title ?? "New chat"}
         </h2>
+        {scope && <span className="chat-scope" title="Documents available for this question">{scope}</span>}
       </div>
 
       <div className="thread">
@@ -107,6 +112,9 @@ export function ChatPanel({
               )}
               {!canAsk && onShowDocuments && (
                 <button type="button" className="text-button mobile-upload" onClick={onShowDocuments}>Go to documents</button>
+              )}
+              {!canAsk && onUploadDocuments && (
+                <button type="button" className="text-button desktop-upload" onClick={onUploadDocuments}>Upload a file <span aria-hidden="true">↑</span></button>
               )}
               {canAsk && sampleQuestion && (
                 <button type="button" className="example-question" onClick={() => {
@@ -155,7 +163,7 @@ export function ChatPanel({
           }}
         />
         <button type="submit" disabled={!canAsk || !question.trim() || busy}>
-          Ask
+          Ask <span className="send-mark" aria-hidden="true" />
         </button>
       </form>
     </section>

@@ -69,6 +69,7 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
   const [sampleId, setSampleId] = useState<number | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [mobilePanel, setMobilePanel] = useState<(typeof WORKSPACE_PANELS)[number][0]>("chat");
+  const filePickerRef = useRef<HTMLInputElement>(null);
 
   const [chats, setChats] = useState<Chat[]>([]);
   const [chatsTotal, setChatsTotal] = useState(0);
@@ -308,7 +309,8 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
     });
   }
 
-  const hasReadyDocument = documents.some((d) => d.status === "ready");
+  const readyCount = documents.filter((d) => d.status === "ready").length;
+  const hasReadyDocument = readyCount > 0;
   const hasOnlySample = sampleId !== null && documents.every(
     (doc) => doc.status !== "ready" || doc.id === sampleId,
   );
@@ -375,16 +377,19 @@ function Workspace({ user, onSignedOut }: { user: User; onSignedOut: () => void 
           pending={pending && pendingChat === activeChat ? pending : null}
           busy={pending !== null}
           canAsk={hasReadyDocument}
+          scope={selected.size ? `${selected.size} selected` : readyCount ? `${readyCount} ready` : undefined}
           onAddSample={documentsLoaded && !hasReadyDocument && !processing ? handleAddSample : undefined}
           sampleLoading={addingSample}
           documentProcessing={processing}
           sampleQuestion={hasOnlySample ? "Which cabinet holds the blue folder for the morning handover?" : undefined}
           onShowDocuments={() => setMobilePanel("docs")}
+          onUploadDocuments={() => filePickerRef.current?.click()}
           onAsk={handleAsk}
           onLoadOlder={handleLoadOlder}
           onDeleteQuestion={handleDeleteQuestion}
         />
         <DocumentPanel
+          filePickerRef={filePickerRef}
           documents={documents}
           selected={selected}
           onToggle={toggle}
