@@ -30,6 +30,28 @@ def use_llm(llm):
     app.dependency_overrides[llm_dep] = lambda: llm
 
 
+def test_skills_list_reads_the_whole_scoped_section(client, fake_llm, monkeypatch):
+    monkeypatch.setattr(get_settings(), "chunk_size", 120)
+    monkeypatch.setattr(get_settings(), "chunk_overlap", 25)
+    document = upload(client, "profile.txt", (
+        "Technical Skills\n"
+        "Languages: Rust, Python, and Kotlin\n"
+        "Data engineering: PostgreSQL, dbt, and data modeling\n"
+        "Testing: Playwright, pytest, and integration testing\n"
+        "Experience\n"
+        "Developed communication skills while leading a volunteer team."
+    )).json()["id"]
+    upload(client, "other.txt", "Skills\nCOBOL and tax preparation")
+    result = stream(client, "What are the skills?", document_ids=[document], top_k=1)[-1][1]
+    for text in ("Rust", "PostgreSQL", "Playwright"):
+        assert text in result["answer"]
+        assert any(text in source["content"] for source in result["sources"])
+    assert "communication" not in result["answer"]
+    assert "COBOL" not in result["answer"]
+    assert all(source["document_id"] == document for source in result["sources"])
+    assert fake_llm.prompts == []
+
+
 # --- streaming
 
 

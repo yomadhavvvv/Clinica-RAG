@@ -20,6 +20,7 @@ from app.rag.llm import LLM, AllProvidersFailed
 from app.rag.grounding import checked_answer
 from app.rag.loaders import extract_pages
 from app.rag.process import find_process
+from app.rag.skills import find_skills, skills_question
 from app.rag.project_list import ProjectScan, SectionSource, project_question, project_titles
 
 logger = logging.getLogger(__name__)
@@ -366,6 +367,23 @@ def prepare(
     user_id: int,
 ) -> Prepared:
     query_vector = embedder.embed([question])[0]
+    if skills_question(question) and (sections := find_skills(db, user_id, document_ids, query_vector)):
+        sources = {}
+        lines = ["Skills listed in the documents:"]
+        for filename, entries in sections:
+            if len(sections) > 1:
+                lines.append(filename)
+            for value, evidence in entries:
+                citations = []
+                for chunk, name, similarity in evidence:
+                    number, _ = sources.setdefault(
+                        chunk.id, (len(sources) + 1, RetrievedChunk(chunk, name, similarity)),
+                    )
+                    citations.append(f"[Source {number}]")
+                lines.append(f"- {value} {' '.join(citations)}")
+        retrieved = [source for _, source in sources.values()]
+        return Prepared(retrieved, final=Answer("\n".join(lines), NO_LLM, retrieved))
+
     if intent := project_question(question):
         scan = project_titles(db, user_id, document_ids, query_vector)
         if scan.found_section:

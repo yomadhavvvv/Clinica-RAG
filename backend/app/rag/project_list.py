@@ -1,7 +1,7 @@
 """Recognize project-title questions and read titles from a document's Projects section."""
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from itertools import groupby
 from typing import Literal
@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased
 
 from app.models import STATUS_READY, Chunk, Document
-from app.rag.chunk_text import join_chunks
+from app.rag.chunk_text import covering_sources, join_chunks
 
 _PROJECT_HEADING = r"(^|\n)[ \t]*((selected|academic|personal|technical|software|featured) )?projects[ \t]*:?[ \t]*(\r?\n|$)"
 _SECTION_END = re.compile(
@@ -124,22 +124,6 @@ class ProjectScan:
     review_sources: list[SectionSource] = field(default_factory=list)
 
 
-def _covering_sources(
-    document_rows: Sequence, starts: list[int], start: int, stop: int,
-) -> list[SectionSource]:
-    evidence = []
-    for offset, (chunk, filename, cosine_distance) in zip(starts, document_rows):
-        if offset >= stop:
-            break
-        chunk_end = offset + len(chunk.content)
-        if chunk_end > start:
-            evidence.append((chunk, filename, 1.0 - float(cosine_distance)))
-            if chunk_end >= stop:
-                break
-            start = chunk_end
-    return evidence
-
-
 def project_titles(
     db: Session, user_id: int, document_ids: list[int] | None, query_vector: list[float],
 ) -> ProjectScan:
@@ -175,7 +159,7 @@ def project_titles(
             section = section[:end.start()]
         seen: set[str] = set()
         for title, start, stop in _title_spans(section):
-            evidence = _covering_sources(document_rows, starts, start + heading.end(), stop + heading.end())
+            evidence = covering_sources(document_rows, starts, start + heading.end(), stop + heading.end())
             if title is None:
                 scan.review_sources.extend(evidence)
             elif title.casefold() not in seen and evidence:
@@ -183,6 +167,6 @@ def project_titles(
                 seen.add(title.casefold())
         if not seen:
             scan.review_sources.extend(
-                _covering_sources(document_rows, starts, heading.start(), heading.end() + len(section))[:2]
+                covering_sources(document_rows, starts, heading.start(), heading.end() + len(section))[:2]
             )
     return scan
