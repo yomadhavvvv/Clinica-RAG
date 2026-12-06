@@ -79,7 +79,7 @@ def ingest_document(
                     content=content,
                     embedding=vector,
                 )
-                for i, ((page, content), vector) in enumerate(zip(batch, vectors))
+                for i, ((page, content), vector) in enumerate(zip(batch, vectors, strict=True))
             )
 
         document.num_pages = len(pages)

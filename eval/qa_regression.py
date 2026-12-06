@@ -192,6 +192,7 @@ def main() -> int:
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument("--stream", action="store_true", help="Use the same streaming API as the chat UI")
     parser.add_argument("--json", help="Optional path for a machine-readable result")
+    parser.add_argument("--trace-retrieval", action="store_true", help="Record independent top-four search results and evidence coverage")
     args = parser.parse_args()
     api = ClinicaRAG(args.base_url)
     results = []
@@ -207,6 +208,15 @@ def main() -> int:
             raise RuntimeError("The scanned fixture must be indexed through OCR")
 
         for case in CASES:
+            trace = None
+            if args.trace_retrieval:
+                candidates = api.search(case.question, 4, [ids[case.file]])
+                evidence_ranks = [
+                    [i for i, source in enumerate(candidates, 1)
+                     if (case.page is None or source["page"] == case.page) and mentions(source["content"], fact)]
+                    for fact in case.include
+                ]
+                trace = {"candidates": candidates, "expected_fact_ranks": evidence_ranks}
             if args.stream:
                 result = streamed_answer(api, case.question, ids[case.file])
             else:
@@ -214,7 +224,9 @@ def main() -> int:
             issues = failures(case, result)
             results.append({
                 "id": case.id, "question": case.question, "answerable": bool(case.include),
-                "answer": result["answer"], "issues": issues,
+                "document": case.file, "expected_facts": case.include,
+                "answer": result["answer"], "answer_mode": result["llm"],
+                "sources": result["sources"], "retrieval": trace, "issues": issues,
             })
             print(f"{'FAIL' if issues else 'PASS'} {case.id}: {'; '.join(issues)}")
     finally:
@@ -222,6 +234,12 @@ def main() -> int:
         api.http.close()
     passed = sum(not row["issues"] for row in results)
     print(f"{passed}/{len(results)} checks passed.")
+    if args.trace_retrieval:
+        supported = [row["retrieval"]["expected_fact_ranks"] for row in results if row["answerable"]]
+        hits = sum(any(ranks) for ranks in supported)
+        complete = sum(all(ranks) for ranks in supported)
+        mrr = sum(1 / min(rank for ranks in group for rank in ranks) for group in supported if any(group))
+        print(f"Evidence hit@4: {hits}/{len(supported)}; full evidence coverage@4: {complete}/{len(supported)}; MRR@4: {mrr / len(supported):.3f}")
     if args.json:
         with open(args.json, "w", encoding="utf-8") as report:
             json.dump(results, report, indent=2)

@@ -7,7 +7,7 @@ import re
 import pytest
 
 from app.config import get_settings
-from app.deps import llm_dep
+from app.deps import embedder_dep, llm_dep
 from app.main import app
 from app.rag.loaders import ocr_available
 from tests.test_api import ASTHMA_TEXT, CFS_TEXT, StubChatModel, chain, upload
@@ -95,6 +95,38 @@ def test_generated_identifier_must_appear_in_its_cited_passage():
     evidence = ["The spare fuses for LQ-704 are in Bin F7."]
     assert checked_answer("Check Bin F8 [Source 1].", evidence, "Unknown.") is None
     assert checked_answer("Check Bin F7 for LQ‑704 【Source 1】.", evidence, "Unknown.") is not None
+
+
+def test_generated_claims_use_their_own_citations():
+    from app.rag.grounding import checked_answer
+
+    evidence = ["The standard fee is $15.", "The premium fee is $60."]
+    swapped = "The standard fee is $60 [Source 1]. The premium fee is $15 [Source 2]."
+    correct = "The standard fee is $15 [Source 1]. The premium fee is $60 [Source 2]."
+    assert checked_answer(swapped, evidence, "Unknown.") is None
+    assert checked_answer(correct, evidence, "Unknown.") == correct
+
+
+def test_generated_number_accepts_thousands_separators_without_changing_value():
+    from app.rag.grounding import checked_answer
+
+    evidence = ["The capacity is 1,500 liters."]
+    correct = "The capacity is 1500 liters [Source 1]."
+    assert checked_answer(correct, evidence, "Unknown.") == correct
+    assert checked_answer("The capacity is 150 liters [Source 1].", evidence, "Unknown.") is None
+
+
+def test_ingestion_rejects_an_incomplete_embedding_batch(client):
+    class IncompleteEmbedder:
+        def embed(self, texts):
+            return []
+
+    app.dependency_overrides[embedder_dep] = IncompleteEmbedder
+    result = upload(client, "check.txt", "A document with enough text to produce a chunk.")
+    assert result.status_code == 202
+    doc = client.get("/api/documents").json()[0]
+    assert doc["status"] == "failed"
+    assert client.get("/api/info").json()["chunks"] == 0
 
 
 def test_valid_alternate_citation_and_numeric_evidence_are_kept(client):

@@ -164,3 +164,13 @@ Similarity values depend on the embedding model: re-run both sweeps and re-tune 
 - PubMedQA abstracts are research findings. Clinical guidelines, handouts and notes may behave differently, so build
   a small question set from your own documents too (copy the smoke set's JSONL format).
 - Free-tier quotas decide which model answers: with a 5-requests-per-minute Gemini key, most answers come from Groq.
+
+### Compare retrieval and answer evidence
+
+Run a local instance with `LLM_PROVIDERS=none` and then run:
+
+```bash
+python eval/qa_regression.py --base-url http://127.0.0.1:8000 --stream --trace-retrieval --json qa-trace.json
+```
+
+The trace captures the expected facts, four independently retrieved chunks, their ranks and similarity scores, and the final answer and citations. The summary reports hit rate, full expected-fact coverage, and reciprocal rank of the first matching chunk. These are lexical proxies derived from annotated facts, not exhaustive passage relevance judgments. Unanswerable questions count in refusal checks and are excluded from retrieval denominators. Keep the traces local if adapting this suite to private documents.

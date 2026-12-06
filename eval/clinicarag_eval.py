@@ -60,7 +60,9 @@ class ClinicaRAG:
             if resp.status_code not in (429, 502, 503, 504):
                 resp.raise_for_status()
                 return resp
-            time.sleep(2 * (attempt + 1))
+            retry_after = resp.headers.get("Retry-After", "")
+            delay = min(90, int(retry_after)) if retry_after.isascii() and retry_after.isdecimal() else 2 * (attempt + 1)
+            time.sleep(delay)
         resp.raise_for_status()
         return resp
 
@@ -105,7 +107,7 @@ class ClinicaRAG:
 
     def cleanup(self) -> None:
         if self.throwaway:
-            self.http.request("DELETE", "/api/auth/me", json={"password": self.password}).raise_for_status()
+            self._call("DELETE", "/api/auth/me", json={"password": self.password})
             print(f"Deleted the throwaway account with its {len(self.doc_ids)} documents and {len(self.query_ids)} questions.")
             return
         for qid in self.query_ids:
