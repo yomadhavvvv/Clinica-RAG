@@ -1,284 +1,316 @@
 # ClinicaRAG
 
-ClinicaRAG is a document question-answering app. Upload a PDF, DOCX, or TXT file, ask a question, and inspect the passages behind the answer. The web app supports private workspaces, scanned-PDF OCR, semantic and keyword search, citations, and chat history. It can stream generated answers when an LLM is configured or return relevant excerpts without any inference API.
+### Document Intelligence & Retrieval-Augmented Generation
 
-**Portfolio demo** · Deployment instructions and a recruiter walkthrough are in the [₹0 hosting guide](deploy/README.md). That guide includes the public URL verification steps.
+[![Live Demo](https://img.shields.io/badge/Demo-Explore_ClinicaRAG-2563EB)](https://clinica-rag-1011.onrender.com)
+![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-61DAFB?logo=react&logoColor=black)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 
-## Web App (FastAPI + React + PostgreSQL)
+ClinicaRAG is a full-stack document question-answering platform that combines hybrid retrieval, local semantic embeddings, OCR, cited answers and optional large language models. Originally designed for medical document intelligence, it also supports general PDF, DOCX and TXT documents.
 
-The web app is the deployment target. The repository also includes a standalone research notebook and an evaluation harness.
+Upload a document, ask a natural-language question, and inspect the evidence behind the response. The system supports document-scoped search, private user workspaces, persistent chat history, and retrieval-only operation without external inference APIs.
 
-| Part | Stack | Location |
-| :--- | :--- | :--- |
-| **Backend** | FastAPI, SQLAlchemy, LangChain (splitting + chat models), sentence-transformers | `backend/` |
-| **Database / vector store** | PostgreSQL 16 with **pgvector** (HNSW index, cosine distance) | `docker-compose.yml` |
-| **Frontend** | React + TypeScript (Vite), served by nginx in Docker | `frontend/` |
+**[Live application](https://clinica-rag-1011.onrender.com) · [Current implementation](https://github.com/yomadhavvvv/Clinica-RAG/tree/deploy/zero-cost) · [Evaluation](https://github.com/yomadhavvvv/Clinica-RAG/blob/deploy/zero-cost/eval/README.md) · [Reliability audit](https://github.com/yomadhavvvv/Clinica-RAG/blob/deploy/zero-cost/eval/RAG-audit.md)**
 
-Document metadata, extracted chunks with their embeddings, and question history are stored in Postgres, so they persist across restarts and you can search several documents at once.
+> Educational document intelligence project, not a clinically validated diagnostic system. Do not upload confidential or patient-identifiable information to the public demo.
 
-What the web app does:
+## Performance highlights
 
-- **Accounts**: everyone signs in, and each user's documents, chats and history are private to them.
-- **Chats**: questions are grouped into chats, each titled after its first question; rename, delete and page through them (30 at a time).
-- **Upload** PDF, DOCX and TXT files. **Scanned PDFs** (pages with no text layer) are read with Tesseract OCR, and the document list marks which ones were OCR'd.
-- **Cited answers**: the chat sends the source passages first. Generated answers are shown after checking their citations, numbers, and identifiers. If those checks fail, the chat shows the relevant excerpts instead.
-- **Gemini → Groq fallback**: if a provider fails before it starts answering (quota, outage, timeout), the next one takes over. If all fail, the most relevant excerpts are shown instead.
-- **Grounded answers** share numbered sources. Without an LLM, the app ranks source sentences by the wording of the question and preserves supporting context across wrapped PDF lines.
-- **Project lists** can be read directly from a Projects section when entries have date ranges, repository links, labeled technology lines, or inline stacks followed by project bullets. The app cites each title and labels the source card as a Projects section match. A project list may be incomplete. If the app finds headings it cannot verify, it flags the partial result and shows the section excerpts for review.
-- **Evidence checks** combine semantic and keyword retrieval. Weak vector matches cannot trigger generation. When the question's key terms appear together in a passage, retrieval-only mode can quote that passage directly.
-- **Search scope**: tick documents to search only those.
-- **History**: each chat loads 20 questions at a time ("Load earlier questions"); single questions can be deleted.
+Recorded local release benchmarks and regression tests:
 
-### Accounts
+| Metric | Result | Scope |
+|---|---:|---|
+| Top-1 full evidence coverage | **43/45 (95.6%)** | Two local suites, 10 documents |
+| Top-2 full evidence coverage | **45/45 (100%)** | Same answerable questions |
+| Top-4 full evidence coverage | **45/45 (100%)** | Same answerable questions |
+| Synthetic end-to-end QA | **15/28 → 28/28** | Expected facts, citations, scope and refusals |
+| MRR@4 | **1.000** | First matching passage, 20 answerable synthetic cases |
+| Retrieval-only smoke latency | **0.06 s median / 0.09 s p95** | Later local 33-question smoke run |
+| Automated software tests | **97 backend + 67 frontend** | Recorded release checks; Vite build also passed |
 
-- **The first account to register takes over everything created before accounts existed**: existing documents, and all earlier questions in a chat called "Earlier questions". After upgrading, register your own account first.
-- Passwords are hashed with Argon2. Sign-in creates a server-side session, kept in an httpOnly `SameSite=Lax` cookie that page scripts can't read. Sign-out ends it. Sessions last `SESSION_TTL_HOURS`, and only a hash of each token is stored.
-- API clients (scripts, the evaluation harness) send the token from `POST /api/auth/login` as `Authorization: Bearer <token>`. The Swagger page at `/docs` has an **Authorize** button for it.
-- After `LOGIN_MAX_FAILURES` wrong passwords for an email from one address, sign-in is refused for `LOGIN_WINDOW_MINUTES`. The counter is per backend process.
-- With `ALLOW_REGISTRATION=false`, accounts are created from the command line:
+Full evidence coverage requires all annotated expected facts to appear across retrieved passages. Sixteen unanswerable questions were excluded from the combined retrieval denominator and are evaluated through refusal checks. These are small controlled suites, not measurements of universal answer accuracy or clinical reliability. The test totals and combined coverage are reported release results; the linked audit documents an earlier 96-backend-test checkpoint.
 
-  ```bash
-  docker compose exec backend python -m app.cli create-user someone@example.org --name "Dr Someone"
-  docker compose exec backend python -m app.cli reset-password someone@example.org   # also signs them out everywhere
-  docker compose exec backend python -m app.cli list-users
-  ```
+### Reliability improvements
 
-- `DELETE /api/auth/me` (with the password) deletes an account and all its documents, chats and sessions.
-- Behind HTTPS, set `COOKIE_SECURE=true` so the session cookie is never sent over plain HTTP.
+- Improved a 28-case synthetic QA suite from 15 to 28 passing cases, with a subsequent audit retaining 28/28.
+- Corrected citation validation that previously allowed numbers to be associated with the wrong cited source.
+- Normalized equivalent numeric formatting before validation.
+- Added strict chunk-to-embedding pairing to prevent incomplete document ingestion from being marked ready.
+- Distinguished evidence retrieval failures from excerpt-selection and answer-generation failures.
+- Improved targeted extraction for project lists, numbered procedures and labeled skills sections.
 
-### Run with Docker
+See the [evaluation methods](https://github.com/yomadhavvvv/Clinica-RAG/blob/deploy/zero-cost/eval/README.md) and [reliability audit](https://github.com/yomadhavvvv/Clinica-RAG/blob/deploy/zero-cost/eval/RAG-audit.md).
+
+## Key features
+
+| Capability | Implementation |
+|---|---|
+| Document ingestion | PDF, DOCX and TXT; background processing and status tracking |
+| Scanned PDFs | Tesseract OCR for pages without a text layer |
+| Hybrid retrieval | MiniLM embeddings, pgvector cosine similarity and PostgreSQL full-text search |
+| Evidence grounding | Selected document scope, relevance checks and cited passages |
+| Answer validation | Citation, number and identifier checks; excerpt fallback |
+| Structured extraction | Recognizable project lists, numbered procedures and labeled skills sections |
+| Provider resilience | Configurable Gemini → Groq fallback before generation starts; retrieval-only fallback |
+| Streaming | Server-Sent Events for sources and answers, with generated text subject to validation |
+| User workspaces | Authentication, document ownership, chat management and history |
+| Deployment | Docker Compose locally; Render and Neon for hosted use |
+
+## System architecture
+
+```mermaid
+flowchart TD
+    U[User] --> UI[React and TypeScript]
+    UI --> API[FastAPI]
+    API --> AUTH[Authentication and authorization]
+    API --> UP[Background document ingestion]
+    UP --> PARSE[PDF DOCX TXT extraction]
+    PARSE --> OCR[OCR when needed]
+    PARSE --> CH[Page-local overlapping chunks]
+    OCR --> CH
+    CH --> EMB[Local MiniLM embeddings]
+    EMB --> DB[(PostgreSQL and pgvector)]
+    AUTH --> DB
+    API --> Q[Question and document scope]
+    Q --> QE[Query embedding]
+    QE --> HY[Hybrid vector and full-text retrieval]
+    DB --> HY
+    HY --> CHECK{Evidence sufficient?}
+    CHECK -->|No| REF[Abstain]
+    CHECK -->|Yes| ROUTE[Answer selection]
+    ROUTE --> EX[Extractive or structured answer]
+    ROUTE --> LLM[Optional Gemini or Groq]
+    LLM --> VALID{Citation and value checks}
+    VALID -->|Pass| OUT[Cited answer]
+    VALID -->|Fail| EX
+    EX --> OUT
+    REF --> OUT
+    OUT --> DB
+    OUT --> SSE[SSE response]
+    SSE --> UI
+```
+
+The diagram summarizes logical processing paths rather than independent microservices. Retrieval, extraction and validation are coordinated by the backend. Structured extraction can also use recognizable document sections directly.
+
+## How the RAG pipeline works
+
+1. **Ingest:** extract text and retain page metadata where available. Apply OCR to scanned PDF pages as needed.
+2. **Chunk:** split extracted content into overlapping character passages.
+3. **Embed:** encode passages using the local `all-MiniLM-L6-v2` model (384 dimensions), including the deployment's ONNX embedding path.
+4. **Index:** persist passages and vectors in PostgreSQL; use pgvector and full-text search for retrieval.
+5. **Retrieve:** combine cosine relevance and keyword ranking within the authenticated user's selected documents.
+6. **Select evidence:** assess relevant terms, similarity and recognizable structured sections. Weak vector matches cannot automatically trigger LLM generation.
+7. **Answer:** return cited excerpts or invoke a configured LLM with retrieved context. Check citations, numerical values and identifiers before presenting generated answers; fall back to excerpts when checks fail.
+8. **Present:** deliver sources and answer events to the chat UI and persist question history.
+
+Citation and numeric checks catch specific inconsistencies, not every semantic error. Relevant evidence in the retrieved passages does not guarantee that answer selection or generation will use it correctly.
+
+## Technology stack
+
+| Layer | Technologies |
+|---|---|
+| Frontend | React, TypeScript, Vite |
+| Backend | Python, FastAPI, SQLAlchemy |
+| Database | PostgreSQL 16, pgvector, HNSW, full-text search |
+| Embeddings | MiniLM, Sentence Transformers, local ONNX inference |
+| LLM integration | LangChain, Google Gemini, Groq |
+| Document processing | PDF/DOCX/TXT extraction, Tesseract OCR |
+| Communication | REST APIs, Server-Sent Events |
+| Authentication | Argon2, hashed server-side sessions |
+| Testing | Pytest, Vitest, Testing Library, evaluation harness |
+| Infrastructure | Docker, Docker Compose, nginx |
+| Hosted deployment | Render, Neon PostgreSQL |
+
+## Try the public application
+
+Visit **https://clinica-rag-1011.onrender.com**.
+
+1. Sign in or register if registration is enabled.
+2. Upload a non-sensitive document or use the built-in synthetic demo PDF where available.
+3. Wait for processing to complete.
+4. Select the documents to search and ask a question.
+5. Open cited passages and compare the response with the source.
+6. Ask an unsupported question to explore evidence handling.
+
+The deployment configuration defaults to retrieval-only mode. A configured LLM can enable generation; provider availability and the currently hosted configuration may vary. The latest local benchmark is not a measurement of live hosted generation quality.
+
+## Run locally
+
+Prerequisites: Git, Docker Desktop or Docker Engine, and Docker Compose. Provider API keys are optional for retrieval-only mode.
 
 ```bash
-cp .env.example .env        # then set GEMINI_API_KEY and GROQ_API_KEY
+git clone --branch deploy/zero-cost https://github.com/yomadhavvvv/Clinica-RAG.git
+cd Clinica-RAG
+```
+
+Copy the environment template (do not overwrite existing credentials):
+
+```powershell
+# Windows PowerShell
+Copy-Item .env.example .env
+```
+
+```bash
+# Linux/macOS
+cp .env.example .env
+```
+
+Configure `.env` as needed. Set `LLM_PROVIDERS=none` for retrieval-only mode, or supply the appropriate `GEMINI_API_KEY` and/or `GROQ_API_KEY` for generation. Keep credentials out of Git.
+
+```bash
 docker compose up --build
 ```
 
-- App: http://localhost:8080
-- API docs (Swagger): http://localhost:8000/docs
+| Resource | URL |
+|---|---|
+| Web application | http://localhost:8080 |
+| Swagger API | http://localhost:8000/docs |
+| Development frontend | http://localhost:5173 |
 
-The backend image includes Tesseract (English) for OCR. For other languages, add the matching `tesseract-ocr-<lang>` package in `backend/Dockerfile` and set `OCR_LANGUAGE` (e.g. `eng+fra`).
+The first startup may download the embedding model. The backend Docker image includes English Tesseract OCR. Stop with `docker compose stop`; resume with `docker compose start`.
 
-The first start downloads the `all-MiniLM-L6-v2` embedding model from Hugging Face, and it is cached in a Docker volume after that. With no LLM key set, answers are retrieval-only excerpts.
+## API overview
 
-### Run locally for development
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/auth/register` | Create an account |
+| POST | `/api/auth/login` | Authenticate |
+| POST | `/api/auth/logout` | Revoke current session |
+| GET / DELETE | `/api/auth/me` | Account information or deletion |
+| GET / POST | `/api/chats` | List or create chats |
+| GET / PATCH / DELETE | `/api/chats/{id}` | Read, rename or delete a chat |
+| GET | `/api/chats/{id}/messages` | Paginated chat history |
+| GET / POST | `/api/documents` | List or upload documents |
+| GET / DELETE | `/api/documents/{id}` | Document information or deletion |
+| POST | `/api/search` | Retrieve relevant passages without generation |
+| POST | `/api/query` | Answer a question |
+| POST | `/api/query/stream` | Stream sources and answer events |
+| GET | `/api/health` | Health check |
+
+Private operations require authentication and are scoped to the owning user. See Swagger for request and response schemas.
+
+## Configuration
+
+| Variable | Documented baseline/default | Purpose |
+|---|---|---|
+| `LLM_PROVIDERS` | `gemini,groq` (local); `none` in demo deployment configuration | Generation mode and fallback order |
+| `EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Embedding model |
+| `EMBEDDING_DIM` | 384 | Vector dimensions |
+| `CHUNK_SIZE` | 512 | Passage size |
+| `CHUNK_OVERLAP` | 128 | Passage overlap |
+| `TOP_K` | 4 | Retrieval depth |
+| `MIN_SIMILARITY` | 0.35 local; 0.40 demo image | Minimum cosine relevance for generation |
+| `OCR_ENABLED` | true | Scanned PDF processing |
+| `OCR_LANGUAGE` | eng | OCR language |
+| `MAX_UPLOAD_MB` | 25 | Local documented upload limit |
+| `COOKIE_SECURE` | false locally | Enable for HTTPS |
+
+Consult `.env.example` and the [deployment guide](https://github.com/yomadhavvvv/Clinica-RAG/blob/deploy/zero-cost/deploy/README.md) for environment-specific settings. Changing embedding models requires reindexing and reevaluating thresholds.
+
+## Evaluation and reproducibility
+
+The evaluation harness distinguishes retrieval coverage, final answer content, citation correctness, scope, refusal behavior and latency. Local synthetic fixtures are not independent clinical validation.
+
+### Synthetic QA and retrieval traces
+
+Use a running disposable local test instance with `LLM_PROVIDERS=none`, OCR enabled and appropriate test limits.
 
 ```bash
-# Database: Postgres 16 with pgvector on localhost:5433
-docker compose up db -d
+pip install -r eval/requirements.txt
+python eval/qa_regression.py --base-url http://127.0.0.1:8000 --stream --trace-retrieval --json qa-trace.json
+python eval/clinicarag_eval.py smoke --base-url http://127.0.0.1:8000
+```
 
-# Backend
+The trace separates retrieved passages from final answer evidence. MRR measures the rank of the first matching passage under the annotated lexical rules; full evidence coverage measures whether all expected facts were retrieved. Keep traces from private documents local.
+
+### Historical Groq benchmarks
+
+These older experiments used different fixtures and settings from the latest local release tests.
+
+| Metric | Recorded result |
+|---|---:|
+| Smoke answerable cases with all expected facts | 25/25 |
+| Smoke unsupported questions refused | 8/8 |
+| Smoke PDF page checks | 14/14 |
+| Smoke latency (median / p95) | 1.05 s / 1.30 s |
+| PubMedQA gold abstract Top-1 | 882/900 (98.0%) |
+| PubMedQA gold abstract Top-3 | 895/900 (99.4%) |
+| PubMedQA gold abstract Top-10 | 896/900 (99.6%) |
+| PubMedQA MRR@10 | 0.987 |
+| Expert-label agreement among generated answerable labels | 40/52 (76.9%) |
+| PubMedQA sampled generation latency (median / p95) | 1.53 s / 1.78 s |
+
+PubMedQA retrieval indexed 900 abstracts and held back 100. Generation was sampled on 60 questions; two of 54 answerable cases were refused, and five of six held-out cases were refused. Groq answered the sampled generation requests. Expert-label agreement measures yes/no/maybe labels, not complete clinical correctness. At the historical 0.35 cutoff, only 1/100 held-out questions were caught before the LLM, illustrating why similarity alone is insufficient.
+
+[Smoke report](https://github.com/yomadhavvvv/Clinica-RAG/blob/deploy/zero-cost/eval/results/20261004-120455-smoke.md) · [PubMedQA report](https://github.com/yomadhavvvv/Clinica-RAG/blob/deploy/zero-cost/eval/results/20261004-111532-pubmedqa.md)
+
+For a larger reproduction run, follow the [evaluation guide](https://github.com/yomadhavvvv/Clinica-RAG/blob/deploy/zero-cost/eval/README.md) and use a separate database. Generation can consume external provider quota.
+
+## Software testing
+
+The recorded latest release checks report 97 backend and 67 frontend tests passing, plus a successful Vite production build. The earlier reliability audit records 96 passing backend tests. These are recorded local results, not a claim of current CI status.
+
+Backend tests require a disposable PostgreSQL database with pgvector and the development dependencies. **Tests may drop and recreate tables. Never use a production database.**
+
+```bash
 cd backend
-pip install -r requirements-dev.txt
-export DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5433/clinicarag
-uvicorn app.main:app --reload            # http://localhost:8000
-# OCR outside Docker needs the tesseract binary on PATH (apt install tesseract-ocr / brew install tesseract /
-# choco install tesseract); without it, PDFs with a text layer still work and scanned ones fail with a clear error
+python -m pip install -r requirements-dev.txt
+# Set DATABASE_URL to a disposable test database before running:
+python -m pytest -q
+```
 
-# Frontend (proxies /api to the backend)
-# From the repository root, in a second terminal
+From the repository root in a separate terminal:
+
+```bash
 cd frontend
 npm ci
-npm run dev                              # http://localhost:5173
+npm test
+npm run build
 ```
 
-### API
+OCR verification requires Tesseract. Refer to the deployment-branch README history and evaluation guide for database fixtures and test setup.
 
-Everything except `/api/health` and `/api/auth/{config,register,login}` needs a signed-in user, and only ever sees that user's data. Requests for another user's document, chat or question get 404.
+## Security and privacy
 
-| Method | Path | Purpose |
-| :--- | :--- | :--- |
-| `POST` | `/api/auth/register` | `{"email", "password", "name"?}`: create an account (password at least 8 characters) and sign in. 409 if the email is taken, 403 if registration is off. |
-| `POST` | `/api/auth/login` | `{"email", "password"}`: sets the session cookie and returns `{user, token, expires_at}`. 401 on a wrong password, 429 after too many. |
-| `POST` | `/api/auth/logout` | End the current session. |
-| `GET` / `DELETE` | `/api/auth/me` | The signed-in user, or delete the account and all its data (body `{"password"}`). |
-| `GET` | `/api/auth/config` | Public: whether registration is open, and the minimum password length. |
-| `GET` / `POST` | `/api/chats?limit=30&offset=0` | Your chats, most recently active first (total in `X-Total-Count`), or create one (`{"title"?}`). |
-| `GET` / `PATCH` / `DELETE` | `/api/chats/{id}` | Get, rename (`{"title"}`) or delete a chat with its questions. |
-| `GET` | `/api/chats/{id}/messages?limit=20&offset=0` | A chat's questions and answers, newest first (total in `X-Total-Count`). |
-| `POST` | `/api/documents` | Upload a PDF, DOCX or TXT file (multipart field `file`). Processing runs in the background and the status goes `processing` → `ready` / `failed`. |
-| `GET` | `/api/documents?limit=100&offset=0` | Documents, newest first, with status, chunk count and `ocr_pages`. The total is in the `X-Total-Count` header. |
-| `GET` / `DELETE` | `/api/documents/{id}` | Get a document, or delete it along with its chunks. |
-| `POST` | `/api/query` | `{"question": "...", "chat_id": 3, "document_ids": [1, 2], "top_k": 4}`. Without `chat_id`, a new chat is started (titled after the question). Returns the answer, the LLM that actually answered (e.g. `groq:...` after a Gemini failure; `similarity_cutoff` or `retrieval_only` when no LLM was used), and the sources. `document_ids` and `top_k` are optional. |
-| `POST` | `/api/query/stream` | Same body, answered as server-sent events: `sources` (with the `chat_id`), then `token` events as the answer is generated, then `done` with the saved result (same shape as `/api/query`). |
-| `POST` | `/api/search` | Same body; returns the passages that would be retrieved, without calling an LLM or saving history. |
-| `GET` | `/api/queries?limit=20&offset=0` | All your questions across chats, newest first. The total is in the `X-Total-Count` header. |
-| `DELETE` | `/api/queries/{id}`, `/api/queries` | Delete one question, or all your chats and questions (documents are kept). |
-| `GET` | `/api/info`, `/api/health` | Active configuration and counts, and a liveness check. |
+- Argon2 password hashing and hashed session tokens.
+- HttpOnly, SameSite session cookies; enable secure cookies behind HTTPS.
+- User-scoped documents, chats and queries.
+- Login throttling and configurable registration.
+- Document upload size limits, account deletion and session revocation.
+- Keep API keys and database credentials in ignored environment files.
 
-### Configuration
+The first account on an upgraded legacy database may inherit pre-account records; initialize ownership before allowing registration. Login throttling is per backend process. When generation is enabled, selected document excerpts and questions may be sent to external LLM providers. No healthcare regulatory compliance or comprehensive security certification is claimed.
 
-The backend reads environment variables (or `backend/.env`):
+## Repository structure
 
-| Variable | Default | Description |
-| :--- | :--- | :--- |
-| `DATABASE_URL` | `postgresql+psycopg://postgres:postgres@localhost:5433/clinicarag` | Postgres connection string. |
-| `GEMINI_API_KEY` / `GROQ_API_KEY` | (empty) | Provider keys. A provider without a key is skipped. |
-| `LLM_PROVIDERS` | `gemini,groq` | Fallback order. If one provider errors or returns nothing, the next is tried. `none` disables generation. |
-| `GEMINI_MODEL` / `GROQ_MODEL` | `gemini-3.8-flash` / `openai/gpt-oss-120b` | Chat model for each provider. |
-| `LLM_TIMEOUT` / `LLM_MAX_RETRIES` | `30` / `1` | Per-provider timeout (seconds) and retries before falling back. |
-| `EMBEDDING_MODEL` / `EMBEDDING_DIM` | `all-MiniLM-L6-v2` / `384` | Must match each other. Changing them requires re-uploading documents. |
-| `CHUNK_SIZE` / `CHUNK_OVERLAP` / `TOP_K` | `512` / `128` / `4` | Chunking and retrieval. |
-| `MIN_SIMILARITY` | `0.35` locally, `0.40` in the demo image | Minimum cosine similarity for generation. Retrieval-only mode can still quote a passage containing the question's key terms below this threshold. `0` disables the check. Re-evaluate if you change the embedding model. |
-| `OCR_ENABLED` / `OCR_LANGUAGE` / `OCR_DPI` | `true` / `eng` / `300` | OCR for PDF pages without a text layer. |
-| `MAX_UPLOAD_MB` | `25` | Upload size limit. |
-| `ALLOW_REGISTRATION` | `true` | Let anyone create an account from the sign-in page. With `false`, use `python -m app.cli create-user`. |
-| `SESSION_TTL_HOURS` | `168` | How long a sign-in lasts. |
-| `COOKIE_SECURE` | `false` | Set `true` when served over HTTPS. |
-| `LOGIN_MAX_FAILURES` / `LOGIN_WINDOW_MINUTES` | `5` / `15` | Sign-in throttling per email and client address. |
-
-### Tests
-
-```bash
-cd backend
-pytest        # needs Postgres with pgvector; set DATABASE_URL to a disposable database (default: clinicarag_test)
-
-cd frontend
-npm test      # Vitest + Testing Library in jsdom; also runs during the frontend Docker build
+```text
+Clinica-RAG/
+├── backend/             # API, ingestion, retrieval and answer processing
+├── frontend/            # React and TypeScript interface
+├── eval/                # Evaluation harness, fixtures and reports
+├── deploy/              # Hosting and deployment documentation
+├── docker-compose.yml   # Local services
+├── .env.example         # Configuration template
+└── README.md
 ```
 
-The backend tests use a stand-in embedder and LLM, so no model download or API key is needed. **They drop and recreate all tables** in the target database. The OCR test is skipped when Tesseract is not installed; it runs inside the backend image:
+The repository also retains the original research notebook for experiments with FAISS, ChromaDB and Pinecone. Those are notebook options, not the deployed application's primary vector store.
 
-```bash
-docker compose exec db createdb -U postgres clinicarag_test   # once
-docker compose run --rm -v ${PWD}/backend/tests:/app/tests -e DATABASE_URL=postgresql+psycopg://postgres:postgres@db:5432/clinicarag_test backend sh -c "pip install pytest httpx && pytest -q"
-```
+## Limitations
 
-### Evaluation
+- Evidence coverage is not equivalent to end-to-end answer accuracy.
+- Citation and value validation cannot establish semantic entailment.
+- Small synthetic benchmarks can overestimate performance on unfamiliar documents.
+- Page-local chunking and flattened PDF layout can lose cross-page context, table associations and multi-column reading order.
+- OCR quality, multilingual retrieval, larger PDFs and concurrency need broader evaluation.
+- Current hosted LLM quality and provider availability are not established by the local tests.
+- The application is not clinically validated and must not replace medical judgment.
 
-[`eval/`](eval/README.md) measures a running instance end to end: a quick hand-written smoke set, the expert-labelled PubMedQA set (1,000 questions over real PubMed abstracts), and a CSV workflow for clinicians to grade answers.
+## Author
 
-#### No-key demo smoke test
+**Madhav Kumar** — Computer Science and Data Science, B.M.S. College of Engineering, Bengaluru.
 
-The 33-question smoke set was run locally with MiniLM ONNX, PostgreSQL, and no LLM. With the excerpt changes and the demo cutoff moving from 0.35 to 0.40, answers containing all expected facts improved from **22/25 to 25/25**, and refusals on questions with no answer in the corpus improved from **6/8 to 7/8**. No answerable smoke question was refused in either run. The grader checks expected keywords on a small fixed corpus, so these figures describe the smoke test.
-
-A later hybrid retrieval run kept the smoke result at **25/25** for expected facts and **7/8** for unsupported-question refusals. In separate local checks, two résumés improved from **8/12 to 12/12**, and a synthetic clinic and service-desk set improved from **11/12 to 12/12**. These small samples include both answerable and unsupported questions.
-
-#### Historical evaluation with generation
-
-Baseline on 2026-10-04 (`all-MiniLM-L6-v2` embeddings, chunk size 512, `top_k` 4, `MIN_SIMILARITY` 0.35, Gemini `gemini-3.8-flash` → Groq `openai/gpt-oss-120b`). Full reports: [smoke](eval/results/20261004-120455-smoke.md), [PubMedQA](eval/results/20261004-111532-pubmedqa.md).
-
-| | Smoke set | PubMedQA |
-| :--- | :--- | :--- |
-| Documents / questions | 5 / 33 | 900 abstracts (+100 held out) / 1,000 |
-| Right source ranked first | 100% (25/25) | 98.0% (882/900) |
-| Right source in top 4 (what the LLM sees) | 100% (25/25) | 99.4% (895/900) |
-| Answers correct | 100% (25/25, every key fact present) | 76.9% (40/52) agree with the expert yes/no/maybe label |
-| Answerable questions refused | 0% (0/25) | 3.7% (2/54) |
-| Unanswerable questions refused | 100% (8/8) | 83.3% (5/6) held-out questions |
-| Refused by the cutoff, no LLM call | 6 of 33 | 1 of 100 held-out; 2 of 900 answerable |
-| Latency p50 / p95 | 1.05 s / 1.30 s | 1.53 s / 1.78 s |
-
-- PubMedQA answers come from a sample of 60 questions, so treat 76.9% as roughly ±11 points. For context, the PubMedQA paper reports 78% for a single human annotator.
-- Free-tier Gemini quotas meant every LLM answer in these runs came from the Groq fallback.
-- Most PubMedQA disagreements (9 of 12) are the model answering "maybe" where the expert said yes or no.
-- The smoke set was written for this project and is deliberately easy; it catches regressions rather than measuring quality. See [`eval/README.md`](eval/README.md#results) for the failure analysis and how `MIN_SIMILARITY` was chosen.
-
------
-
-## Notebook: Installation and Setup
-
-### 1\. Dependencies
-
-The notebook supports local FAISS and ChromaDB plus optional Pinecone. It requires Python and uses several key libraries. The dependencies can be installed using `pip`.
-
-```bash
-pip install langchain langchain-classic langchain-community langchain-google-genai langchain-groq
-pip install faiss-cpu sentence-transformers chromadb pypdf docx2txt torch
-# Optional dependencies if using other models/stores
-# pip install pinecone
-```
-
-The necessary core libraries found in the project include:
-
-  * `langchain`
-  * `langchain-google-genai`
-  * `langchain-groq`
-  * `langchain-community`
-  * `faiss-cpu`
-  * `sentence-transformers`
-  * `chromadb`
-
-### 2\. API Keys (If needed)
-
-The system is designed to use external LLMs and vector stores, which require API keys. Set up your keys as environment variables or pass them directly as a dictionary to the `MedicalDocumentRAG` class initialization.
-
-| Service | Key Variable Name |
-| :--- | :--- |
-| **Google Gemini** | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) |
-| **Groq** | `GROQ_API_KEY` |
-| **Pinecone** | `PINECONE_API_KEY` |
-
-The notebook reads keys from environment variables and only prompts for the ones that are not set.
-
------
-
-## Usage
-
-The project is structured as a **Jupyter Notebook** (`ClinicaRAG (1).ipynb`) and can be run step-by-step.
-
-# Example Configuration from the notebook
-config = RAGConfig(
-    chunk_size=512,
-    chunk_overlap=128,
-    top_k_retrieval=4,
-    temperature=0.1,
-    vector_store_type="faiss" # Options: faiss, chromadb, pinecone
-)
-rag_system = MedicalDocumentRAG(config=config, api_keys=api_keys)
-### Step 1: Configuration
-
-Initialize the system by defining a configuration, including the vector store type (default is `faiss`) and retrieval settings.
-
-### Step 2: Document Loading
-
-You can choose to upload your own document or use a sample text for testing:
-
-1.  **Upload:** Enter the path to your document (`.pdf`, `.docx`, or `.txt`) when prompted.
-2.  **Sample Text:** The notebook includes a built-in sample text on **Chronic Fatigue Syndrome (CFS)** for quick testing.
-
-The system automatically performs document splitting and chunking using the configured parameters.
-
-### Step 3: Create Embeddings and Index
-
-After loading the document, create the vector index. The system uses a **HuggingFace Embedding Model** (`all-MiniLM-L6-v2` by default) for creating embeddings.
-
-# Runs automatically in the main loop if 'p' (Process) is selected
-rag_system.create_embeddings_and_index()
-
-### Step 4: Ask Questions (QA Loop)
-
-Enter the main loop to ask medical questions about the document.
-
-The output will provide the **Answer**, the **LLM Type** used, the **Number of Retrieved Chunks**, and the **Source Documents** used to formulate the answer, including page and source file information.
-
-```
-> Enter your question: What are the three core diagnostic symptoms for Chronic Fatigue Syndrome?
-```
-
-Type `stats` to see system statistics, `chain` to toggle the LangChain QA chain, or `q` to quit.
-
-**Note:** If no LLM is initialized, the system defaults to a **retrieval-only** mode and will return the most relevant document excerpts without generating a synthetic answer.
-
------
-
-## RAG Configuration Details
-
-The `RAGConfig` class allows you to fine-tune the system's performance:
-
-| Parameter | Default Value | Description |
-| :--- | :--- | :--- |
-| `embedding_model` | `all-MiniLM-L6-v2` | The HuggingFace model for creating embeddings. |
-| `vector_store_type` | `"faiss"` | Vector store backend: `faiss`, `chromadb`, or `pinecone`. |
-| `chunk_size` | `1000` | The maximum size of text chunks for indexing (the demo uses `512`). |
-| `chunk_overlap` | `200` | The overlap between consecutive text chunks (the demo uses `128`). |
-| `top_k_retrieval` | `5` | The number of most relevant documents to retrieve for the LLM (the demo uses `4`). |
-| `temperature` | `0.1` | The LLM generation temperature. |
-| `max_tokens` | `500` | Max response length for LLM generation. |
-
-`llm_providers` (default `("gemini", "groq")`) sets the fallback order; `gemini_model` / `groq_model` choose the models. Every provider with a key is tried in turn, and the answer shows which one replied. The Pinecone index is named `medical-rag-index`.
-
------
-
-##  Contributing
-
-Contributions are welcome\! If you have suggestions for new LLMs, vector stores, or document loaders, please submit a pull request.
+[GitHub profile](https://github.com/yomadhavvvv) · [Live application](https://clinica-rag-1011.onrender.com)
